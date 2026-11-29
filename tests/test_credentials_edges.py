@@ -55,7 +55,8 @@ class CredentialEdgeTests(unittest.TestCase):
             patch("burrow_mcp.credentials.sys.platform", "win32"),
             patch.dict(os.environ, {}, clear=True),
         ):
-            self.assertIn("AppData", str(default_credential_file()))
+            with patch.object(Path, "home", return_value=Path("C:/Users/runner")):
+                self.assertIn("AppData", str(default_credential_file()))
         with (
             patch("burrow_mcp.credentials.sys.platform", "linux"),
             patch.dict(os.environ, {"XDG_CONFIG_HOME": "/xdg"}, clear=True),
