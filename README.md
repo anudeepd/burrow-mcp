@@ -232,6 +232,14 @@ Tests use loopback HTTP servers and mocks. Native credential tests are opt-in
 and use temporary entries. CI runs real macOS Keychain, Linux Secret Service,
 and Windows DPAPI round trips.
 
+For a SonarCloud analysis with coverage:
+
+```sh
+python3 -m coverage run --source=burrow_mcp -m unittest discover -s tests
+python3 -m coverage xml -o coverage/python-coverage.xml
+SONAR_TOKEN=... sonar-scanner
+```
+
 `.github/workflows/ci.yml` runs the suite on Ubuntu, Windows and macOS for
 Python 3.9 and 3.12. The Windows job includes a real DPAPI round-trip test. The
 workflow is ready for the repository once it is pushed to GitHub.
