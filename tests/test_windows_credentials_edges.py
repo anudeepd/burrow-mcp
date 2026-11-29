@@ -35,7 +35,8 @@ class WindowsCredentialEdgeTests(unittest.TestCase):
                 Path("C:/appdata") / "burrow-mcp" / "credentials.dpapi",
             )
         with patch.dict(os.environ, {}, clear=True):
-            self.assertIn("AppData", str(windows_credential_path()))
+            with patch.object(Path, "home", return_value=Path("C:/Users/runner")):
+                self.assertIn("AppData", str(windows_credential_path()))
 
     def test_get_payload_validation(self) -> None:
         store = WindowsCredentialStore(self.target, self.path)

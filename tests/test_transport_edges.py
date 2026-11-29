@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 import tempfile
@@ -81,11 +82,17 @@ class TransportHelperTests(unittest.TestCase):
     def test_private_file_write_fallback_and_close(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "file"
-            with patch("burrow_mcp.transport.os.fchmod", side_effect=AttributeError):
+            if hasattr(os, "fchmod"):
+                with patch("burrow_mcp.transport.os.fchmod", side_effect=AttributeError):
+                    _write_private_file(path, "value")
+            else:
                 _write_private_file(path, "value")
             self.assertEqual(path.read_text(), "value")
             another = Path(directory) / "another"
-            with patch("burrow_mcp.transport.os.fchmod", side_effect=OSError):
+            if hasattr(os, "fchmod"):
+                with patch("burrow_mcp.transport.os.fchmod", side_effect=OSError):
+                    _write_private_file(another, "value")
+            else:
                 _write_private_file(another, "value")
             self.assertEqual(another.read_text(), "value")
             third = Path(directory) / "third"

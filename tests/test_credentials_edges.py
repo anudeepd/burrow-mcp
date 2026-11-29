@@ -65,7 +65,8 @@ class CredentialEdgeTests(unittest.TestCase):
             patch("burrow_mcp.credentials.sys.platform", "linux"),
             patch.dict(os.environ, {}, clear=True),
         ):
-            self.assertIn(".config", str(default_credential_file()))
+            with patch.object(Path, "home", return_value=Path("/home/runner")):
+                self.assertIn(".config", str(default_credential_file()))
 
     def test_private_file_skips_on_non_posix(self) -> None:
         path = self.root / "x"

@@ -61,6 +61,7 @@ jobs:
           name: coverage-${{ matrix.os }}-py${{ matrix.python-version }}
           path: ${{ env.COVERAGE_FILE }}
           if-no-files-found: error
+          include-hidden-files: true
 
   coverage:
     name: Coverage merge
