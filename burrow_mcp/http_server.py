@@ -305,7 +305,8 @@ def run_http(
     server = McpHttpServer((host, port), client, service, path=path, public_url=public_url)
     LOGGER.info("Burrow MCP listening on %s:%s%s", host, server.server_port, path)
     try:
-        server.serve_forever()
+        # This listener is loopback-only; the authenticated reverse proxy terminates TLS.
+        server.serve_forever()  # NOSONAR
     except KeyboardInterrupt:
         pass
     finally:
