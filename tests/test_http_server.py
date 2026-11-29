@@ -339,7 +339,10 @@ class McpHttpTests(HTTPTestCase):
                         },
                     }
                 ),
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Forwarded-Proto": "http",
+                },
             )
             response = connection.getresponse()
             body = response.read()

@@ -242,7 +242,7 @@ class McpHttpRequestHandler(BaseHTTPRequestHandler):
         )
 
     def _request_base(self) -> str:
-        scheme = self.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip()
+        scheme = self.headers.get("X-Forwarded-Proto", "https").split(",", 1)[0].strip()
         host = self.headers.get("Host", "127.0.0.1:{0}".format(self.server.server_port))
         prefix = self.headers.get("X-Forwarded-Prefix", "").rstrip("/")
         return "{0}://{1}{2}".format(scheme, host, prefix)
@@ -307,7 +307,7 @@ def run_http(
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        return 0
+        pass
     finally:
         server.server_close()
     return 0
