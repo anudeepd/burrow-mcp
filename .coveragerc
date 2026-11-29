@@ -1,0 +1,8 @@
+[run]
+branch = true
+source = burrow_mcp
+
+[paths]
+source =
+    burrow_mcp
+    */burrow_mcp

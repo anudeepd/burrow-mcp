@@ -4,6 +4,7 @@ __pycache__/
 .ruff_cache/
 .scannerwork/
 .coverage
+.coverage.*
 build/
 coverage/
 dist/
