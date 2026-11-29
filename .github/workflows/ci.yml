@@ -86,6 +86,7 @@ jobs:
           python -m coverage report --fail-under=100
           mkdir -p coverage
           python -m coverage xml -o coverage/python-coverage.xml
+          python -c "import re; from pathlib import Path; p=Path('coverage/python-coverage.xml'); p.write_text(re.sub(r'<source>.*</source>', '<source>burrow_mcp</source>', p.read_text()))"
       - name: Upload merged coverage
         uses: actions/upload-artifact@v7.0.2
         with:
