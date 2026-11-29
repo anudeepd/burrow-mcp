@@ -13,7 +13,7 @@ jobs:
     name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     env:
-      COVERAGE_FILE: .coverage.${{ runner.os }}.${{ matrix.python-version }}
+      COVERAGE_FILE: .coverage.${{ matrix.os }}.${{ matrix.python-version }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +58,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: coverage-${{ runner.os }}-py${{ matrix.python-version }}
+          name: coverage-${{ matrix.os }}-py${{ matrix.python-version }}
           path: ${{ env.COVERAGE_FILE }}
           if-no-files-found: error
 
