@@ -331,6 +331,19 @@ class CliEdgeTests(unittest.TestCase):
                 self.assertEqual(cli._run_doctor(settings, True), 1)
         with patch("burrow_mcp.cli.run_stdio", return_value=7):
             self.assertEqual(cli._run_serve(settings), 7)
+        with patch("burrow_mcp.cli.run_http", return_value=8) as run_http:
+            self.assertEqual(
+                cli._run_serve(
+                    settings,
+                    http=True,
+                    host="0.0.0.0",
+                    port=9000,
+                    path="/custom/mcp",
+                    public_url="https://public",
+                ),
+                8,
+            )
+            run_http.assert_called_once()
 
     def test_main_dispatch_and_errors(self) -> None:
         with (

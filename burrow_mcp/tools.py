@@ -125,7 +125,10 @@ class ToolRegistry:
         return tool.call(arguments)
 
 
-def build_tool_registry(client: BurrowClient) -> ToolRegistry:
+def build_tool_registry(
+    client: BurrowClient,
+    download_handler: Optional[Callable[[Mapping[str, Any]], Any]] = None,
+) -> ToolRegistry:
     app_id = _string(
         "YARN application ID, for example application_123_456.",
         r"^[A-Za-z0-9_:.-]+$",
@@ -320,11 +323,14 @@ def build_tool_registry(client: BurrowClient) -> ToolRegistry:
                 },
                 ["surface", "path"],
             ),
-            handler=lambda arguments: client.download_surface(
-                arguments["surface"],
-                arguments["path"],
-                arguments.get("query"),
-                arguments.get("filename"),
+            handler=download_handler
+            or (
+                lambda arguments: client.download_surface(
+                    arguments["surface"],
+                    arguments["path"],
+                    arguments.get("query"),
+                    arguments.get("filename"),
+                )
             ),
         ),
         ToolSpec(

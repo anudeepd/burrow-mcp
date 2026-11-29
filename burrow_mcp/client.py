@@ -46,6 +46,14 @@ class LogRead:
     text: str
 
 
+@dataclass(frozen=True)
+class DownloadRequest:
+    surface: str
+    path: str
+    query: Dict[str, str]
+    filename: str
+
+
 def validate_identifier(value: Any, name: str) -> str:
     if not isinstance(value, str) or not IDENTIFIER_RE.fullmatch(value):
         raise ValidationError("{0} must match [A-Za-z0-9_:.-]+".format(name))
@@ -461,9 +469,10 @@ class BurrowClient:
         query: Optional[Mapping[str, Any]] = None,
         filename: Optional[str] = None,
     ) -> Dict[str, Any]:
-        normalized_path = _validate_surface_path(surface, path)
-        validated_query = _validate_query(query)
-        selected_name = _download_name(filename, normalized_path)
+        request = self.download_request(surface, path, query, filename)
+        normalized_path = request.path
+        validated_query = request.query
+        selected_name = request.filename
         directory = Path(self.settings.download_dir).expanduser()
         destination = _unique_download_path(directory, selected_name)
         url = "{0}/{1}".format(
@@ -508,6 +517,23 @@ class BurrowClient:
             "status": response.status,
             "content_type": response.headers.get("content-type", ""),
         }
+
+    def download_request(
+        self,
+        surface: str,
+        path: str,
+        query: Optional[Mapping[str, Any]] = None,
+        filename: Optional[str] = None,
+    ) -> DownloadRequest:
+        normalized_path = _validate_surface_path(surface, path)
+        validated_query = _validate_query(query)
+        selected_name = _download_name(filename, normalized_path)
+        return DownloadRequest(
+            surface=surface,
+            path=normalized_path,
+            query=validated_query,
+            filename=selected_name,
+        )
 
     def events(
         self,

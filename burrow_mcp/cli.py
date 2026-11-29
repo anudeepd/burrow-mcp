@@ -22,6 +22,7 @@ from .errors import (
     CredentialStoreUnavailable,
     SettingsError,
 )
+from .http_server import run_http
 from .server import run_stdio
 from .settings import Settings
 from .tools import build_tool_registry
@@ -84,7 +85,20 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version="burrow-mcp {0}".format(__version__))
     subparsers = parser.add_subparsers(dest="command")
 
-    subparsers.add_parser("serve", help="Run the stdio MCP server (default).")
+    serve = subparsers.add_parser("serve", help="Run the MCP server (stdio by default).")
+    serve.add_argument(
+        "--http",
+        action="store_true",
+        help="Run the remote Streamable HTTP server instead of stdio.",
+    )
+    serve.add_argument("--host", default="127.0.0.1", help="HTTP bind host.")
+    serve.add_argument("--port", type=int, default=8090, help="HTTP bind port.")
+    serve.add_argument("--path", default="/mcp", help="HTTP MCP endpoint path.")
+    serve.add_argument(
+        "--public-url",
+        default=None,
+        help="External base URL for streamed download links.",
+    )
 
     doctor = subparsers.add_parser("doctor", help="Check configuration and Burrow access.")
     doctor.add_argument("--json", action="store_true", help="Print JSON.")
@@ -114,8 +128,24 @@ def _run_doctor(settings: Settings, as_json: bool) -> int:
     return 0 if report["ok"] else 1
 
 
-def _run_serve(settings: Settings) -> int:
+def _run_serve(
+    settings: Settings,
+    http: bool = False,
+    host: str = "127.0.0.1",
+    port: int = 8090,
+    path: str = "/mcp",
+    public_url: Optional[str] = None,
+) -> int:
     client = BurrowClient(settings, transport=CurlTransport())
+    if http:
+        return run_http(
+            settings,
+            client,
+            host=host,
+            port=port,
+            path=path,
+            public_url=public_url,
+        )
     registry = build_tool_registry(client)
     return run_stdio(registry)
 
@@ -146,7 +176,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _run_doctor(settings, bool(args.json))
     if command == "serve":
         try:
-            return _run_serve(settings)
+            return _run_serve(
+                settings,
+                bool(getattr(args, "http", False)),
+                getattr(args, "host", "127.0.0.1"),
+                getattr(args, "port", 8090),
+                getattr(args, "path", "/mcp"),
+                getattr(args, "public_url", None),
+            )
         except BurrowMcpError as exc:
             print("burrow-mcp: {0}".format(exc), file=sys.stderr)
             return 1

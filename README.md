@@ -1,8 +1,8 @@
 # burrow-mcp
 
-Read-only MCP server for Burrow. It runs as a local stdio process on macOS,
-Windows or Linux, calls the Burrow HTTP API through your corporate proxy, and
-uses the system `curl` binary as the HTTP transport.
+Read-only MCP server for Burrow. It can run as a local stdio process or as a
+remote Streamable HTTP service. The server calls the Burrow HTTP API and uses
+the system `curl` binary as the outbound transport.
 
 The package uses only the Python standard library and Python 3.9 or later. It
 does not modify or import the Burrow repository.
@@ -88,7 +88,28 @@ BURROW_PROXY_AUTH=basic \
 burrow-mcp serve
 ```
 
-`burrow-mcp` without a subcommand also runs the MCP server.
+`burrow-mcp` without a subcommand also runs the stdio MCP server.
+
+To host the MCP on a server behind a reverse proxy:
+
+```sh
+BURROW_BASE_URL=http://127.0.0.1:8080 \
+burrow-mcp serve \
+  --http \
+  --host 127.0.0.1 \
+  --port 8090 \
+  --path /burrow-mcp/mcp \
+  --public-url https://uat-server.example.com/burrow-mcp
+```
+
+`--public-url` is the external base URL used for streamed download links. The
+server binds to loopback by default. The reverse proxy should terminate TLS,
+require authentication, and route both `/burrow-mcp/mcp` and
+`/burrow-mcp/download`. The `/healthz` endpoint is unauthenticated by the
+process and should be checked through the reverse proxy.
+
+The RHEL8 host calls Burrow directly, so no corporate proxy settings belong in
+the RHEL8 service environment for this deployment.
 
 Check configuration and both API probes:
 
@@ -102,7 +123,31 @@ valid JSON.
 
 ## Gemini CLI
 
-macOS example:
+Remote server example:
+
+```json
+{
+  "mcpServers": {
+    "burrow": {
+      "httpUrl": "https://uat-server.example.com/burrow-mcp/mcp",
+      "timeout": 60000
+    }
+  }
+}
+```
+
+The user's machine should reach that URL through the corporate proxy:
+
+```sh
+export HTTPS_PROXY=http://beyondcoprpxyuat.dbs.com:8080
+gemini
+```
+
+The proxy credentials stay in the local proxy configuration or local credential
+helper. They are not sent to the RHEL8 service. The reverse proxy must
+separately authenticate or allowlist the MCP endpoint.
+
+Local stdio example:
 
 ```json
 {
@@ -140,7 +185,7 @@ Windows example:
 }
 ```
 
-Store the proxy password before starting Gemini CLI. Leave
+Store the proxy password before starting a local stdio Gemini CLI. Leave
 `BURROW_PROXY_PASSWORD` out of the MCP configuration unless you accept that the
 Gemini CLI config file will hold the secret.
 
@@ -162,7 +207,7 @@ Gemini CLI config file will hold the secret.
 | `burrow_rm_get` | Any read-only `GET /api/rm/{path}` |
 | `burrow_nm_get` | Any read-only `GET /api/nm/{path}` |
 | `burrow_logs_get` | Any read-only `GET /api/logs/{path}` |
-| `burrow_download` | Save any read-only API response under a surface |
+| `burrow_download` | Return a short-lived streamed download URL |
 | `burrow_events` | Bounded snapshot from `GET /api/events` |
 
 The five generic pass-through tools cover every read-only Burrow API surface,
@@ -183,9 +228,12 @@ burrow_events topics=["yarn/metrics"] timeout_seconds=10 max_events=50
 
 `burrow_events` is a bounded snapshot, not a permanent streaming connection.
 Binary responses up to 100000 bytes are returned as base64 by the read tools.
-Use `burrow_download` for large artifacts such as Spark event-log ZIPs. It
-streams through curl to a local file and returns the file path, size, SHA-256,
-status and content type.
+Use `burrow_download` for large artifacts such as Spark event-log ZIPs. In
+remote HTTP mode it returns a short-lived URL under `/download`; the URL streams
+the response to the user and is protected by the reverse proxy. The server
+stages the response in a temporary directory and removes it after the stream
+finishes. Local stdio mode retains the original behavior of saving a file on the
+machine running the MCP.
 
 Application, attempt, and container IDs must match
 `[A-Za-z0-9_:.-]+`. Log file names must be safe single path segments. The
@@ -216,8 +264,11 @@ A Windows DPAPI file is machine-local and user-bound. Copying it to another
 account or machine will not decrypt. The fallback `credentials.json` file is
 plaintext and only used when the OS store is unavailable.
 
-The server exposes no Burrow write operations. `burrow_download` writes only to
-the local download directory.
+The server exposes no Burrow write operations. In stdio mode, `burrow_download`
+writes only to the local download directory. In HTTP mode, it stages the
+response in a private temporary directory and removes it after streaming.
+Download URLs are HMAC-signed and expire after five minutes. The reverse proxy
+must protect both the MCP endpoint and the download endpoint.
 
 ## Test
 
