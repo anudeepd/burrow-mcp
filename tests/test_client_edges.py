@@ -265,6 +265,27 @@ class ClientBehaviorTests(unittest.TestCase):
         self.assertEqual(client.health(), {"status": 200, "text": "ok"})
         self.assertEqual(client._request("/api/meta", {"unused": None}).status, 200)
 
+    def test_request_url_posts_body_with_extra_headers(self) -> None:
+        transport = FakeTransport([HttpResponse(200, {}, b"ok")])
+        client = BurrowClient(
+            settings(),
+            transport=transport,
+            password_provider=lambda: None,
+        )
+        response = client._request_url(
+            "http://mcp.example/mcp",
+            method="POST",
+            body=b"{}",
+            extra_headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual(transport.requests[-1][1]["method"], "POST")
+        self.assertEqual(transport.requests[-1][1]["body"], b"{}")
+        self.assertEqual(
+            transport.requests[-1][1]["headers"],
+            {"Content-Type": "application/json"},
+        )
+
     def test_download_success_query_and_retry(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             transport = FakeTransport(

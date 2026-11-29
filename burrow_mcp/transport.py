@@ -150,11 +150,13 @@ class CurlTransport:
         body_path: Path,
         max_time: Optional[float] = None,
         max_filesize: Optional[int] = None,
+        method: str = "GET",
+        request_body_path: Optional[Path] = None,
     ) -> str:
         lines: List[str] = [
             "silent",
             "show-error",
-            "request = {0}".format(_curl_quote("GET")),
+            "request = {0}".format(_curl_quote(method)),
             "url = {0}".format(_curl_quote(url)),
             "output = {0}".format(_curl_quote(_curl_path(body_path))),
             "dump-header = {0}".format(_curl_quote(_curl_path(header_path))),
@@ -164,6 +166,10 @@ class CurlTransport:
         ]
         if max_filesize is not None:
             lines.append("max-filesize = {0}".format(_curl_quote(str(max_filesize))))
+        if request_body_path is not None:
+            lines.append(
+                "data-binary = {0}".format(_curl_quote("@" + _curl_path(request_body_path)))
+            )
         if settings.proxy_url:
             lines.extend(
                 [
@@ -196,6 +202,8 @@ class CurlTransport:
         proxy_password: Optional[str] = None,
         max_time: Optional[float] = None,
         allow_timeout_body: bool = False,
+        method: str = "GET",
+        body: Optional[bytes] = None,
     ) -> HttpResponse:
         request_headers = dict(headers or {})
         secrets = [proxy_password, settings.authorization]
@@ -204,6 +212,9 @@ class CurlTransport:
             config_path = root / "curl.conf"
             header_path = root / "headers.txt"
             body_path = root / "body.bin"
+            request_body_path = root / "request.bin"
+            if body is not None:
+                _write_private_file(request_body_path, body.decode("utf-8"))
             config = self._config(
                 settings,
                 url,
@@ -212,6 +223,8 @@ class CurlTransport:
                 header_path,
                 body_path,
                 max_time=max_time,
+                method=method,
+                request_body_path=request_body_path if body is not None else None,
             )
             _write_private_file(config_path, config)
 

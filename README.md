@@ -185,6 +185,34 @@ Windows example:
 }
 ```
 
+If Gemini CLI cannot use the corporate proxy for remote HTTP MCP, use the
+stdio bridge as a fallback. It still needs the wheel on the user's machine, but
+its outbound request is made by `curl`, so it uses the same proxy behavior as a
+working command-line test:
+
+```json
+{
+  "mcpServers": {
+    "burrow": {
+      "command": "/Users/you/.venvs/burrow-mcp/bin/burrow-mcp",
+      "args": [
+        "bridge",
+        "--url",
+        "http://uat-server.example.com:8989/mcp"
+      ],
+      "env": {
+        "BURROW_PROXY_URL": "http://beyondcoprpxyuat.dbs.com:8080",
+        "BURROW_PROXY_USERNAME": "you",
+        "BURROW_PROXY_AUTH": "basic"
+      }
+    }
+  }
+}
+```
+
+Store the proxy password with `burrow-mcp credentials set proxy` or provide
+`BURROW_PROXY_PASSWORD_FILE`.
+
 Store the proxy password before starting a local stdio Gemini CLI. Leave
 `BURROW_PROXY_PASSWORD` out of the MCP configuration unless you accept that the
 Gemini CLI config file will hold the secret.

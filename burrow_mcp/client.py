@@ -218,18 +218,28 @@ class BurrowClient:
         *,
         max_time: Optional[float] = None,
         allow_timeout_body: bool = False,
+        extra_headers: Optional[Mapping[str, str]] = None,
+        method: str = "GET",
+        body: Optional[bytes] = None,
     ) -> HttpResponse:
         password = self._proxy_password()
+        headers = dict(extra_headers or {})
+        if self.settings.authorization:
+            headers["Authorization"] = self.settings.authorization
 
+        request_kwargs = {
+            "headers": headers or None,
+            "proxy_password": password,
+            "max_time": max_time,
+            "allow_timeout_body": allow_timeout_body,
+        }
+        if method != "GET" or body is not None:
+            request_kwargs["method"] = method
+            request_kwargs["body"] = body
         response = self.transport.request(
             self.settings,
             url,
-            headers={"Authorization": self.settings.authorization}
-            if self.settings.authorization
-            else None,
-            proxy_password=password,
-            max_time=max_time,
-            allow_timeout_body=allow_timeout_body,
+            **request_kwargs,
         )
         if (
             response.status == 407
@@ -238,15 +248,11 @@ class BurrowClient:
         ):
             if self.settings.proxy_auth in ("basic", "ntlm"):
                 password = self._resolve_password()
+                request_kwargs["proxy_password"] = password
             response = self.transport.request(
                 self.settings,
                 url,
-                headers={"Authorization": self.settings.authorization}
-                if self.settings.authorization
-                else None,
-                proxy_password=password,
-                max_time=max_time,
-                allow_timeout_body=allow_timeout_body,
+                **request_kwargs,
             )
         if not 200 <= response.status < 300:
             detail = sanitize_text(

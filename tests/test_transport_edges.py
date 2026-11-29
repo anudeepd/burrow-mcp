@@ -266,6 +266,27 @@ class TransportRequestTests(unittest.TestCase):
             response = self.transport.request(self.settings, "https://burrow/x")
         self.assertEqual(response.status, 407)
 
+    def test_post_request_sends_body_from_config(self) -> None:
+        captured = {}
+
+        def success(args, **kwargs):
+            config = config_path(args).read_text(encoding="utf-8")
+            captured["config"] = config
+            write_response(args, body=b'{"ok":true}')
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        with patch("burrow_mcp.transport.subprocess.run", side_effect=success):
+            response = self.transport.request(
+                self.settings,
+                "https://burrow/mcp",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+                body=b'{"jsonrpc":"2.0"}',
+            )
+        self.assertEqual(response.body, b'{"ok":true}')
+        self.assertIn('request = "POST"', captured["config"])
+        self.assertIn("data-binary =", captured["config"])
+
 
 class TransportDownloadTests(unittest.TestCase):
     def setUp(self) -> None:

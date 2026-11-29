@@ -376,11 +376,36 @@ class CliEdgeTests(unittest.TestCase):
             self.assertEqual(cli.main(["credentials", "status", "proxy"]), 3)
         with patch("burrow_mcp.cli._run_credentials_clear", return_value=3):
             self.assertEqual(cli.main(["credentials", "clear", "proxy"]), 3)
+        with patch("burrow_mcp.cli.run_bridge", return_value=5):
+            self.assertEqual(
+                cli.main(["bridge", "--url", "http://mcp.example/mcp"]),
+                5,
+            )
+        with patch(
+            "burrow_mcp.cli.run_bridge",
+            side_effect=SettingsError("bad bridge"),
+        ):
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(
+                    cli.main(["bridge", "--url", "http://mcp.example/mcp"]),
+                    2,
+                )
+        with patch(
+            "burrow_mcp.cli.run_bridge",
+            side_effect=BurrowMcpError("bad bridge"),
+        ):
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(
+                    cli.main(["bridge", "--url", "http://mcp.example/mcp"]),
+                    1,
+                )
 
     def test_parser_errors_and_main_guard(self) -> None:
         importlib.import_module("burrow_mcp.__main__")
         with self.assertRaises(SystemExit):
             cli.main(["credentials"])
+        with self.assertRaises(SystemExit):
+            cli.main(["bridge"])
         parser = SimpleNamespace(
             parse_args=lambda argv: SimpleNamespace(
                 command="mystery", json=False, credential_command=None

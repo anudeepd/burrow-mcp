@@ -9,6 +9,7 @@ import sys
 from typing import Optional, Sequence
 
 from . import __version__
+from .bridge import run_bridge
 from .client import BurrowClient
 from .credentials import (
     FileCredentialStore,
@@ -100,6 +101,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="External base URL for streamed download links.",
     )
 
+    bridge = subparsers.add_parser(
+        "bridge",
+        help="Forward local stdio MCP traffic to a remote HTTP MCP server.",
+    )
+    bridge.add_argument("--url", default=None, help="Remote MCP endpoint URL.")
+
     doctor = subparsers.add_parser("doctor", help="Check configuration and Burrow access.")
     doctor.add_argument("--json", action="store_true", help="Print JSON.")
 
@@ -165,6 +172,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if credential_command == "clear":
             return _run_credentials_clear(target)
         parser.error("credentials requires set, status, or clear")
+
+    if command == "bridge":
+        bridge_url = getattr(args, "url", None) or os.environ.get("BURROW_MCP_URL")
+        if not bridge_url:
+            parser.error("bridge requires --url or BURROW_MCP_URL")
+        try:
+            return run_bridge(bridge_url)
+        except SettingsError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            return 2
+        except BurrowMcpError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            return 1
 
     try:
         settings = Settings.from_env(os.environ)
