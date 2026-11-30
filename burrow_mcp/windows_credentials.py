@@ -15,6 +15,7 @@ from typing import Optional
 
 from .credentials_model import CredentialTarget
 from .errors import CredentialStoreError, CredentialStoreUnavailable
+from .paths import default_config_dir
 
 CRYPTPROTECT_UI_FORBIDDEN = 0x1
 
@@ -56,10 +57,7 @@ if sys.platform == "win32":
 
 
 def windows_credential_path() -> Path:
-    root = os.environ.get("APPDATA")
-    if not root:
-        root = str(Path.home() / "AppData" / "Roaming")
-    return Path(root) / "burrow-mcp" / "credentials.dpapi"
+    return default_config_dir() / "credentials.dpapi"
 
 
 class WindowsCredentialStore:

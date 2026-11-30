@@ -9,10 +9,10 @@ import sys
 from typing import Optional, Sequence
 
 from . import __version__
-from .bridge import run_bridge
 from .client import BurrowClient
 from .credentials import (
     FileCredentialStore,
+    native_store,
     selected_store,
 )
 from .credentials_model import CredentialTarget
@@ -23,11 +23,21 @@ from .errors import (
     CredentialStoreUnavailable,
     SettingsError,
 )
-from .http_server import run_http
 from .server import run_stdio
-from .settings import Settings
+from .settings import (
+    PROXY_AUTH_MODES,
+    Settings,
+    default_config_file,
+    write_config_file,
+)
 from .tools import build_tool_registry
 from .transport import CurlTransport
+
+NO_ENCRYPTED_STORE_MESSAGE = (
+    "burrow-mcp: no encrypted credential store is available. "
+    "Install libsecret-tools, set BURROW_PROXY_PASSWORD_FILE, "
+    "or pass --allow-plaintext-fallback."
+)
 
 
 def _target_from_env() -> CredentialTarget:
@@ -41,17 +51,22 @@ def _credential_store(target: CredentialTarget):
         return FileCredentialStore(target)
 
 
-def _run_credentials_set(target: CredentialTarget) -> int:
+def _run_credentials_set(target: CredentialTarget, allow_plaintext: bool = False) -> int:
     password = getpass.getpass("Proxy password: ")
     if not password:
         print("burrow-mcp: proxy password is empty", file=sys.stderr)
         return 1
-    store = _credential_store(target)
+    store = native_store(target)
+    if store is None:
+        if not allow_plaintext:
+            print(NO_ENCRYPTED_STORE_MESSAGE, file=sys.stderr)
+            return 2
+        store = FileCredentialStore(target)
     try:
         store.set(password)
-    except (CredentialStoreError, CredentialStoreUnavailable):
-        store = FileCredentialStore(target)
-        store.set(password)
+    except (CredentialStoreError, CredentialStoreUnavailable) as exc:
+        print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+        return 1
     print("Stored proxy credential in {0}.".format(store.name))
     return 0
 
@@ -81,31 +96,108 @@ def _run_credentials_clear(target: CredentialTarget) -> int:
     return 0
 
 
+def _ask(prompt: str, default: Optional[str] = None) -> str:
+    suffix = " [{0}]".format(default) if default else ""
+    value = input("{0}{1}: ".format(prompt, suffix)).strip()
+    if value:
+        return value
+    return default or ""
+
+
+def _run_setup(args: argparse.Namespace) -> int:
+    target = _target_from_env()
+    base_url = getattr(args, "base_url", None) or _ask("Burrow base URL")
+    if not base_url:
+        print("burrow-mcp: Burrow base URL is required", file=sys.stderr)
+        return 2
+
+    proxy_url = getattr(args, "proxy_url", None)
+    if proxy_url is None:
+        proxy_url = _ask("Proxy URL (empty for no proxy)", "")
+    proxy_username = getattr(args, "proxy_username", None)
+    if proxy_url:
+        if proxy_username is None:
+            proxy_username = _ask("Proxy user name (empty for none)", "")
+        default_auth = "basic" if proxy_username else "none"
+        proxy_auth = getattr(args, "proxy_auth", None) or _ask(
+            "Proxy auth mode ({0})".format("/".join(PROXY_AUTH_MODES)),
+            default_auth,
+        )
+    else:
+        proxy_username = None
+        proxy_auth = "none"
+    ca_bundle = getattr(args, "ca_bundle", None)
+
+    environment = {
+        "BURROW_BASE_URL": base_url,
+        "BURROW_PROXY_AUTH": proxy_auth,
+    }
+    if proxy_url:
+        environment["BURROW_PROXY_URL"] = proxy_url
+    if proxy_username:
+        environment["BURROW_PROXY_USERNAME"] = proxy_username
+    if ca_bundle:
+        environment["BURROW_CA_BUNDLE"] = ca_bundle
+    try:
+        settings = Settings.from_env(environment)
+    except SettingsError as exc:
+        print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+        return 2
+
+    store = None
+    if settings.proxy_url and settings.proxy_auth in ("basic", "ntlm"):
+        password = getpass.getpass("Proxy password: ")
+        if not password:
+            print("burrow-mcp: proxy password is empty", file=sys.stderr)
+            return 1
+        store = native_store(target)
+        if store is None:
+            if not getattr(args, "allow_plaintext_fallback", False):
+                print(NO_ENCRYPTED_STORE_MESSAGE, file=sys.stderr)
+                return 2
+            store = FileCredentialStore(target)
+        try:
+            store.set(password)
+        except (CredentialStoreError, CredentialStoreUnavailable) as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            return 1
+
+    try:
+        config_path = default_config_file()
+        write_config_file(settings, config_path)
+    except SettingsError as exc:
+        print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+        return 1
+    print("Configuration saved to {0}.".format(config_path))
+    if store is not None:
+        print("Proxy password stored in {0}.".format(store.name))
+    print("Run `burrow-mcp doctor` to verify.")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="burrow-mcp")
     parser.add_argument("--version", action="version", version="burrow-mcp {0}".format(__version__))
     subparsers = parser.add_subparsers(dest="command")
 
-    serve = subparsers.add_parser("serve", help="Run the MCP server (stdio by default).")
-    serve.add_argument(
-        "--http",
-        action="store_true",
-        help="Run the remote Streamable HTTP server instead of stdio.",
-    )
-    serve.add_argument("--host", default="127.0.0.1", help="HTTP bind host.")
-    serve.add_argument("--port", type=int, default=8090, help="HTTP bind port.")
-    serve.add_argument("--path", default="/mcp", help="HTTP MCP endpoint path.")
-    serve.add_argument(
-        "--public-url",
-        default=None,
-        help="External base URL for streamed download links.",
-    )
+    subparsers.add_parser("serve", help="Run the local stdio MCP server.")
 
-    bridge = subparsers.add_parser(
-        "bridge",
-        help="Forward local stdio MCP traffic to a remote HTTP MCP server.",
+    setup = subparsers.add_parser("setup", help="Save Burrow and proxy settings.")
+    setup.add_argument("--base-url", default=None, help="Burrow base URL.")
+    setup.add_argument("--proxy-url", default=None, help="HTTP or HTTPS proxy URL.")
+    setup.add_argument("--proxy-username", default=None, help="Proxy user name.")
+    setup.add_argument(
+        "--proxy-auth",
+        choices=PROXY_AUTH_MODES,
+        default=None,
+        help="Proxy authentication mode.",
     )
-    bridge.add_argument("--url", default=None, help="Remote MCP endpoint URL.")
+    setup.add_argument("--ca-bundle", default=None, help="CA bundle path for curl.")
+    setup.add_argument(
+        "--allow-plaintext-fallback",
+        action="store_true",
+        help="Store the proxy password in a private plaintext file when no native store exists.",
+    )
 
     doctor = subparsers.add_parser("doctor", help="Check configuration and Burrow access.")
     doctor.add_argument("--json", action="store_true", help="Print JSON.")
@@ -116,6 +208,11 @@ def _build_parser() -> argparse.ArgumentParser:
     credential_commands = credentials.add_subparsers(dest="credential_command")
     set_parser = credential_commands.add_parser("set", help="Store a proxy password.")
     set_parser.add_argument("target", choices=["proxy"])
+    set_parser.add_argument(
+        "--allow-plaintext-fallback",
+        action="store_true",
+        help="Store the password in a private plaintext file when no native store exists.",
+    )
     status_parser = credential_commands.add_parser(
         "status", help="Report whether a proxy password is stored."
     )
@@ -135,24 +232,8 @@ def _run_doctor(settings: Settings, as_json: bool) -> int:
     return 0 if report["ok"] else 1
 
 
-def _run_serve(
-    settings: Settings,
-    http: bool = False,
-    host: str = "127.0.0.1",
-    port: int = 8090,
-    path: str = "/mcp",
-    public_url: Optional[str] = None,
-) -> int:
+def _run_serve(settings: Settings) -> int:
     client = BurrowClient(settings, transport=CurlTransport())
-    if http:
-        return run_http(
-            settings,
-            client,
-            host=host,
-            port=port,
-            path=path,
-            public_url=public_url,
-        )
     registry = build_tool_registry(client)
     return run_stdio(registry)
 
@@ -166,28 +247,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         target = _target_from_env()
         credential_command = getattr(args, "credential_command", None)
         if credential_command == "set":
-            return _run_credentials_set(target)
+            return _run_credentials_set(
+                target,
+                bool(getattr(args, "allow_plaintext_fallback", False)),
+            )
         if credential_command == "status":
             return _run_credentials_status(target)
         if credential_command == "clear":
             return _run_credentials_clear(target)
         parser.error("credentials requires set, status, or clear")
 
-    if command == "bridge":
-        bridge_url = getattr(args, "url", None) or os.environ.get("BURROW_MCP_URL")
-        if not bridge_url:
-            parser.error("bridge requires --url or BURROW_MCP_URL")
-        try:
-            return run_bridge(bridge_url)
-        except SettingsError as exc:
-            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
-            return 2
-        except BurrowMcpError as exc:
-            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
-            return 1
+    if command == "setup":
+        return _run_setup(args)
 
     try:
-        settings = Settings.from_env(os.environ)
+        settings = Settings.load(os.environ)
     except SettingsError as exc:
         print("burrow-mcp: {0}".format(exc), file=sys.stderr)
         return 2
@@ -196,14 +270,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _run_doctor(settings, bool(args.json))
     if command == "serve":
         try:
-            return _run_serve(
-                settings,
-                bool(getattr(args, "http", False)),
-                getattr(args, "host", "127.0.0.1"),
-                getattr(args, "port", 8090),
-                getattr(args, "path", "/mcp"),
-                getattr(args, "public_url", None),
-            )
+            return _run_serve(settings)
         except BurrowMcpError as exc:
             print("burrow-mcp: {0}".format(exc), file=sys.stderr)
             return 1

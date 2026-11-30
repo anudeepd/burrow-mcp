@@ -206,8 +206,7 @@ class BurrowClient:
             if password is None:
                 raise CredentialError(
                     "No proxy password found. Set BURROW_PROXY_PASSWORD, "
-                    "BURROW_PROXY_PASSWORD_FILE, or run "
-                    "`burrow-mcp credentials set proxy`."
+                    "BURROW_PROXY_PASSWORD_FILE, or run `burrow-mcp setup`."
                 )
             return password
         return None
