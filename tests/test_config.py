@@ -30,8 +30,12 @@ class ConfigPathTests(unittest.TestCase):
         with (
             patch("burrow_mcp.paths.sys.platform", "linux"),
             patch.dict(os.environ, {}, clear=True),
+            patch("burrow_mcp.paths.Path.home", return_value=Path("/home/user")),
         ):
-            self.assertEqual(default_config_dir(), Path.home() / ".config" / "burrow-mcp")
+            self.assertEqual(
+                default_config_dir(),
+                Path("/home/user") / ".config" / "burrow-mcp",
+            )
 
     def test_windows_path_uses_appdata(self) -> None:
         with (
@@ -44,10 +48,11 @@ class ConfigPathTests(unittest.TestCase):
         with (
             patch("burrow_mcp.paths.sys.platform", "win32"),
             patch.dict(os.environ, {}, clear=True),
+            patch("burrow_mcp.paths.Path.home", return_value=Path("C:/Users/runner")),
         ):
             self.assertEqual(
                 default_config_dir(),
-                Path.home() / "AppData" / "Roaming" / "burrow-mcp",
+                Path("C:/Users/runner") / "AppData" / "Roaming" / "burrow-mcp",
             )
 
     def test_default_config_file(self) -> None:
