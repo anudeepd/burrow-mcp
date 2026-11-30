@@ -290,18 +290,32 @@ class CliEdgeTests(unittest.TestCase):
         store = self.Store()
         with (
             patch("burrow_mcp.cli.getpass.getpass", return_value="new"),
-            patch("burrow_mcp.cli._credential_store", return_value=store),
+            patch("burrow_mcp.cli.native_store", return_value=store),
         ):
             self.assertEqual(cli._run_credentials_set(target), 0)
 
-        failing = self.Store(error=CredentialStoreError("no"))
+        with (
+            patch("burrow_mcp.cli.getpass.getpass", return_value="new"),
+            patch("burrow_mcp.cli.native_store", return_value=None),
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(cli._run_credentials_set(target), 2)
+
         fallback = self.Store()
         with (
             patch("burrow_mcp.cli.getpass.getpass", return_value="new"),
-            patch("burrow_mcp.cli._credential_store", return_value=failing),
+            patch("burrow_mcp.cli.native_store", return_value=None),
             patch("burrow_mcp.cli.FileCredentialStore", return_value=fallback),
         ):
-            self.assertEqual(cli._run_credentials_set(target), 0)
+            self.assertEqual(cli._run_credentials_set(target, allow_plaintext=True), 0)
+
+        failing = self.Store(error=CredentialStoreError("no"))
+        with (
+            patch("burrow_mcp.cli.getpass.getpass", return_value="new"),
+            patch("burrow_mcp.cli.native_store", return_value=failing),
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(cli._run_credentials_set(target), 1)
 
         with patch("burrow_mcp.cli._credential_store", return_value=store):
             self.assertEqual(cli._run_credentials_status(target), 0)
@@ -331,81 +345,49 @@ class CliEdgeTests(unittest.TestCase):
                 self.assertEqual(cli._run_doctor(settings, True), 1)
         with patch("burrow_mcp.cli.run_stdio", return_value=7):
             self.assertEqual(cli._run_serve(settings), 7)
-        with patch("burrow_mcp.cli.run_http", return_value=8) as run_http:
-            self.assertEqual(
-                cli._run_serve(
-                    settings,
-                    http=True,
-                    host="0.0.0.0",
-                    port=9000,
-                    path="/custom/mcp",
-                    public_url="https://public",
-                ),
-                8,
-            )
-            run_http.assert_called_once()
 
     def test_main_dispatch_and_errors(self) -> None:
         with (
-            patch("burrow_mcp.cli.Settings.from_env", return_value=Settings("https://burrow")),
+            patch("burrow_mcp.cli.Settings.load", return_value=Settings("https://burrow")),
             patch("burrow_mcp.cli._run_serve", return_value=0),
         ):
             self.assertEqual(cli.main([]), 0)
         with (
-            patch("burrow_mcp.cli.Settings.from_env", side_effect=SettingsError("bad")),
+            patch("burrow_mcp.cli.Settings.load", side_effect=SettingsError("bad")),
             redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(cli.main(["doctor"]), 2)
         with (
             patch(
-                "burrow_mcp.cli.Settings.from_env",
+                "burrow_mcp.cli.Settings.load",
                 return_value=Settings("https://burrow"),
             ),
             patch("burrow_mcp.cli._run_doctor", return_value=0),
         ):
             self.assertEqual(cli.main(["doctor", "--json"]), 0)
         with (
-            patch("burrow_mcp.cli.Settings.from_env", return_value=Settings("https://burrow")),
+            patch("burrow_mcp.cli.Settings.load", return_value=Settings("https://burrow")),
             patch("burrow_mcp.cli._run_serve", side_effect=BurrowMcpError("bad")),
         ):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main(["serve"]), 1)
         with patch("burrow_mcp.cli._run_credentials_set", return_value=3):
             self.assertEqual(cli.main(["credentials", "set", "proxy"]), 3)
+        with patch("burrow_mcp.cli._run_credentials_set", return_value=3) as run_set:
+            self.assertEqual(
+                cli.main(["credentials", "set", "proxy", "--allow-plaintext-fallback"]),
+                3,
+            )
+            self.assertTrue(run_set.call_args.args[1])
         with patch("burrow_mcp.cli._run_credentials_status", return_value=3):
             self.assertEqual(cli.main(["credentials", "status", "proxy"]), 3)
         with patch("burrow_mcp.cli._run_credentials_clear", return_value=3):
             self.assertEqual(cli.main(["credentials", "clear", "proxy"]), 3)
-        with patch("burrow_mcp.cli.run_bridge", return_value=5):
-            self.assertEqual(
-                cli.main(["bridge", "--url", "http://mcp.example/mcp"]),
-                5,
-            )
-        with patch(
-            "burrow_mcp.cli.run_bridge",
-            side_effect=SettingsError("bad bridge"),
-        ):
-            with redirect_stderr(io.StringIO()):
-                self.assertEqual(
-                    cli.main(["bridge", "--url", "http://mcp.example/mcp"]),
-                    2,
-                )
-        with patch(
-            "burrow_mcp.cli.run_bridge",
-            side_effect=BurrowMcpError("bad bridge"),
-        ):
-            with redirect_stderr(io.StringIO()):
-                self.assertEqual(
-                    cli.main(["bridge", "--url", "http://mcp.example/mcp"]),
-                    1,
-                )
 
     def test_parser_errors_and_main_guard(self) -> None:
         importlib.import_module("burrow_mcp.__main__")
         with self.assertRaises(SystemExit):
             cli.main(["credentials"])
-        with self.assertRaises(SystemExit):
-            cli.main(["bridge"])
         parser = SimpleNamespace(
             parse_args=lambda argv: SimpleNamespace(
                 command="mystery", json=False, credential_command=None
@@ -414,7 +396,7 @@ class CliEdgeTests(unittest.TestCase):
         )
         with (
             patch("burrow_mcp.cli._build_parser", return_value=parser),
-            patch("burrow_mcp.cli.Settings.from_env", return_value=Settings("https://burrow")),
+            patch("burrow_mcp.cli.Settings.load", return_value=Settings("https://burrow")),
         ):
             self.assertEqual(cli.main([]), 2)
         with patch(
@@ -430,7 +412,7 @@ class CliEdgeTests(unittest.TestCase):
                 cli.main([])
         with (
             patch("sys.argv", ["burrow-mcp"]),
-            patch("burrow_mcp.cli.Settings.from_env", return_value=Settings("https://burrow")),
+            patch("burrow_mcp.cli.Settings.load", return_value=Settings("https://burrow")),
             patch("burrow_mcp.server.run_stdio", return_value=0),
         ):
             with self.assertRaises(SystemExit) as context:

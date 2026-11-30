@@ -18,6 +18,7 @@ from .errors import (
     CredentialStoreError,
     CredentialStoreUnavailable,
 )
+from .paths import default_config_dir
 from .windows_credentials import WindowsCredentialStore
 
 SECURITY_PATH = "/usr/bin/security"
@@ -25,11 +26,7 @@ NOT_FOUND_EXIT_CODE = 44
 
 
 def default_credential_file() -> Path:
-    if sys.platform == "win32":
-        root = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-        return Path(root) / "burrow-mcp" / "credentials.json"
-    root = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(root) / "burrow-mcp" / "credentials.json"
+    return default_config_dir() / "credentials.json"
 
 
 def _require_private_file(path: Path) -> None:
