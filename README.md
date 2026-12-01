@@ -252,7 +252,7 @@ proxy password from the local machine.
 | `burrow_list_apps` | `GET /api/yarn/apps?window=1` |
 | `burrow_get_app` | `GET /api/yarn/apps/{app_id}` |
 | `burrow_list_attempts` | `GET /api/yarn/apps/{app_id}/appattempts` |
-| `burrow_list_containers` | `GET /api/yarn/apps/{app_id}/appattempts/{attempt_id}/containers` |
+| `burrow_list_containers` | `GET /api/yarn/apps/{app_id}/appattempts/{attempt_id}/containers` (one page) |
 | `burrow_list_log_files` | `GET /api/logs/containers/{container_id}` |
 | `burrow_read_log` | `GET /api/logs/containers/{container_id}/files/{file}` |
 | `burrow_yarn_get` | Any read-only `GET /api/yarn/{path}` |
@@ -291,6 +291,24 @@ to 1 through 1000.
 `burrow_read_log` defaults to the last 20000 bytes. Pass `tail` alone, or pass
 `offset` and `length` together. You cannot combine `tail` with `offset` or
 `length`. Requests are capped by `BURROW_MAX_LOG_BYTES`.
+
+## Pagination
+
+| Tool | Page controls | Page metadata |
+|---|---|---|
+| `burrow_list_apps` | `limit`, `offset` | `window.offset`, `window.limit`, `window.filteredTotal`, `window.total` |
+| `burrow_list_containers` | `limit`, `offset` | `offset`, `limit`, `total`, `hasMore` |
+| `burrow_read_log` | `tail`, or `offset` plus `length` | Returned `status` and `headers` |
+| `burrow_events` | `max_events`, `timeout_seconds` | `truncated` |
+
+`burrow_list_containers` returns 50 containers by default. The limit is clamped
+to 1 through 100. Use `hasMore` to decide whether to request another page.
+
+`burrow_list_attempts` and `burrow_list_log_files` return the complete list.
+Those lists are small.
+
+The generic `burrow_*_get` tools accept a `query` object. Use the upstream
+`offset`, `length`, or `limit` parameters where the endpoint supports them.
 
 The log result includes the decoded `text`, the response `status`, and all
 `x-burrow-log-*` response headers. Tool text is capped at 200000 characters and

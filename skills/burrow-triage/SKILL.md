@@ -13,7 +13,7 @@ Use only the read-only Burrow MCP tools. Do not claim that a job was killed, res
 2. Call `burrow_list_apps` with `states="FAILED"` or `states="KILLED"`. Use `limit=20` and page with `offset` when needed.
 3. Call `burrow_get_app` for the selected application. Read `state`, `finalStatus`, and `diagnostics`.
 4. Call `burrow_list_attempts` for the application. Identify the latest attempt and any failed attempt.
-5. Call `burrow_list_containers` for the selected attempt.
+5. Call `burrow_list_containers` for the selected attempt. Start with `limit=50`. If `hasMore` is true, page with `offset`.
 6. Call `burrow_list_log_files` for each relevant container.
 7. Call `burrow_read_log` for the file that holds the failure. Start with the default tail. Use `offset` and `length` only when you need earlier bytes.
 8. For Spark failures, call `burrow_spark_get` with the application id and the `jobs`, `stages`, or `sql` path.
