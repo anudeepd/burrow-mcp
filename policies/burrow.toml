@@ -1,0 +1,5 @@
+[[rule]]
+mcpName = "burrow"
+toolName = "burrow_download"
+decision = "ask_user"
+priority = 100

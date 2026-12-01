@@ -1,0 +1,8 @@
+description = "Check Burrow connectivity and configuration."
+prompt = """
+Call the Burrow MCP `burrow_health` and `burrow_system` tools.
+
+Report the Burrow version, the ResourceManager connection state, and any failing check. Do not change configuration.
+
+If a call fails with HTTP 407, tell the user to run `gemini extensions config burrow` and update the proxy password. For a standalone install, tell the user to run `burrow-mcp credentials set proxy`.
+"""

@@ -1,0 +1,6 @@
+description = "Triage a failed or stuck YARN application."
+prompt = """
+Use the `burrow-triage` skill. List failed applications first. Open the selected application, its attempts, its containers, and the relevant container logs.
+
+Report the application state, final status, diagnostics, and the log lines that explain the failure. Do not guess a cause without log evidence.
+"""

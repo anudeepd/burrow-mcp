@@ -7,7 +7,49 @@ the corporate proxy behavior matches a normal `curl` command.
 The package uses only the Python standard library and Python 3.9 or later. It
 does not modify or import the Burrow repository.
 
-## Install
+## Gemini CLI extension
+
+For Gemini CLI, install the repository as an extension:
+
+```sh
+gemini extensions install https://github.com/anudeepd/burrow-mcp
+```
+
+Gemini CLI prompts for the Burrow base URL, proxy URL, proxy user name, proxy
+authentication mode, proxy password, optional Burrow authorization header, and
+CA bundle during install. The proxy password and the authorization header go to
+the system keychain. The other values go to the extension `.env` file.
+
+The extension starts the MCP server with the `node` launcher in
+`scripts/launcher.mjs`. The launcher finds Python 3.9 or later and runs the
+bundled Python package directly. It does not create a virtual environment and
+does not install a wheel. You need `node`, Python 3.9 or later, and `curl`.
+
+To change the settings later:
+
+```sh
+gemini extensions config burrow
+```
+
+The extension also provides:
+
+- A `SessionStart` hook that reports missing Python or incomplete settings.
+- A `BeforeTool` hook that blocks Burrow tool calls with a setup message when
+  the configuration is incomplete.
+- `/burrow:doctor` and `/burrow:triage` commands.
+- The `burrow-triage` and `burrow-cluster-health` skills.
+- A policy that asks before `burrow_download` writes a file to disk.
+
+For local development, link the repository instead of installing a copy:
+
+```sh
+gemini extensions link .
+```
+
+Restart Gemini CLI after command or skill changes. Use `gemini extensions
+validate .` to check the manifest and assets.
+
+## Standalone install
 
 Build the wheel from this directory:
 

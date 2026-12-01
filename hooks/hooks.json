@@ -1,0 +1,31 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "burrow-setup-check",
+            "type": "command",
+            "command": "node \"${extensionPath}/scripts/session-start.mjs\"",
+            "timeout": 15000,
+            "description": "Report missing Python or Burrow configuration at session start."
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "^mcp_burrow_",
+        "hooks": [
+          {
+            "name": "burrow-config-guard",
+            "type": "command",
+            "command": "node \"${extensionPath}/scripts/before-tool.mjs\"",
+            "timeout": 15000,
+            "description": "Block Burrow calls until Python and the Burrow settings are ready."
+          }
+        ]
+      }
+    ]
+  }
+}
