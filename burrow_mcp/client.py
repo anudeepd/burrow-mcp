@@ -160,6 +160,21 @@ def _download_name(filename: Optional[str], path: str) -> str:
     return filename
 
 
+def _container_items(payload: Any) -> list:
+    if isinstance(payload, list):
+        return payload
+    if not isinstance(payload, dict):
+        return []
+    containers = payload.get("containers")
+    if isinstance(containers, dict):
+        items = containers.get("container")
+    elif containers is None:
+        items = payload.get("container")
+    else:
+        items = containers
+    return items if isinstance(items, list) else []
+
+
 def _unique_download_path(directory: Path, filename: str) -> Path:
     candidate = directory / filename
     if not candidate.exists():
@@ -325,12 +340,33 @@ class BurrowClient:
         app_id = validate_identifier(app_id, "app_id")
         return self._get_json("/api/yarn/apps/{0}/appattempts".format(app_id))
 
-    def list_containers(self, app_id: str, attempt_id: str) -> Any:
+    def list_containers(
+        self,
+        app_id: str,
+        attempt_id: str,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> Any:
         app_id = validate_identifier(app_id, "app_id")
         attempt_id = validate_identifier(attempt_id, "attempt_id")
-        return self._get_json(
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ValidationError("limit must be an integer")
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            raise ValidationError("offset must be an integer")
+        if offset < 0:
+            raise ValidationError("offset must be at least 0")
+        page_size = max(1, min(100, limit))
+        payload = self._get_json(
             "/api/yarn/apps/{0}/appattempts/{1}/containers".format(app_id, attempt_id)
         )
+        items = _container_items(payload)
+        return {
+            "offset": offset,
+            "limit": page_size,
+            "total": len(items),
+            "hasMore": offset + page_size < len(items),
+            "containers": items[offset : offset + page_size],
+        }
 
     def list_log_files(
         self,

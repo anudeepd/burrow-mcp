@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from burrow_mcp.client import BurrowClient
+from burrow_mcp.client import BurrowClient, _container_items
+from burrow_mcp.errors import ValidationError
 from burrow_mcp.server import McpServer
 from burrow_mcp.settings import Settings
 from burrow_mcp.tools import build_tool_registry
@@ -62,6 +63,24 @@ def burrow_handler(path: str, headers):
         return json_response({"attempts": []})
     if path_only == ("/api/yarn/apps/application_1_1/appattempts/appattempt_1_1_000001/containers"):
         return json_response({"containers": []})
+    if path_only == ("/api/yarn/apps/application_2_1/appattempts/appattempt_2_1_000001/containers"):
+        return json_response(
+            {
+                "containers": {
+                    "container": [
+                        {"id": "container_2_1_01_000001"},
+                        {"id": "container_2_1_01_000002"},
+                        {"id": "container_2_1_01_000003"},
+                    ]
+                }
+            }
+        )
+    if path_only == ("/api/yarn/apps/application_3_1/appattempts/appattempt_3_1_000001/containers"):
+        return json_response(
+            {"containers": [{"id": "container_3_1_01_000001"}, {"id": "container_3_1_01_000002"}]}
+        )
+    if path_only == ("/api/yarn/apps/application_4_1/appattempts/appattempt_4_1_000001/containers"):
+        return json_response({"container": [{"id": "container_4_1_01_000001"}]})
     if path_only == "/api/logs/containers/container_1_1_01_000001":
         return json_response(
             {
@@ -198,15 +217,33 @@ class ClientToolTests(unittest.TestCase):
             self._payload("burrow_list_attempts", {"app_id": "application_1_1"})["attempts"],
             [],
         )
+        containers = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_1_1",
+                "attempt_id": "appattempt_1_1_000001",
+            },
+        )
+        self.assertEqual(containers["containers"], [])
+        self.assertEqual(containers["total"], 0)
+        self.assertFalse(containers["hasMore"])
+
+    def test_container_pages_report_total_and_has_more(self) -> None:
+        first = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_2_1",
+                "attempt_id": "appattempt_2_1_000001",
+                "limit": 2,
+                "offset": 0,
+            },
+        )
+        self.assertEqual(first["limit"], 2)
+        self.assertEqual(first["total"], 3)
+        self.assertTrue(first["hasMore"])
         self.assertEqual(
-            self._payload(
-                "burrow_list_containers",
-                {
-                    "app_id": "application_1_1",
-                    "attempt_id": "appattempt_1_1_000001",
-                },
-            )["containers"],
-            [],
+            [item["id"] for item in first["containers"]],
+            ["container_2_1_01_000001", "container_2_1_01_000002"],
         )
 
     def test_log_listing(self) -> None:

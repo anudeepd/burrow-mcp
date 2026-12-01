@@ -228,13 +228,19 @@ def build_tool_registry(client: BurrowClient) -> ToolRegistry:
         ),
         ToolSpec(
             name="burrow_list_containers",
-            description="List containers for one YARN application attempt.",
+            description=(
+                "List one page of containers for one YARN application attempt. "
+                "Use limit and offset. The response includes total and hasMore."
+            ),
             input_schema=_object_schema(
                 {"app_id": app_id, "attempt_id": attempt_id},
                 ["app_id", "attempt_id"],
             ),
             handler=lambda arguments: client.list_containers(
-                arguments["app_id"], arguments["attempt_id"]
+                arguments["app_id"],
+                arguments["attempt_id"],
+                limit=arguments.get("limit", 50),
+                offset=arguments.get("offset", 0),
             ),
         ),
         ToolSpec(

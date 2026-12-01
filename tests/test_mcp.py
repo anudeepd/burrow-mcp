@@ -22,8 +22,14 @@ class FakeClient:
     def list_attempts(self, app_id):
         return {"attempts": []}
 
-    def list_containers(self, app_id, attempt_id):
-        return {"containers": []}
+    def list_containers(self, app_id, attempt_id, limit=50, offset=0):
+        return {
+            "containers": [],
+            "offset": offset,
+            "limit": limit,
+            "total": 0,
+            "hasMore": False,
+        }
 
     def list_log_files(self, container_id, **kwargs):
         return {"files": []}
