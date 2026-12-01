@@ -233,7 +233,12 @@ def build_tool_registry(client: BurrowClient) -> ToolRegistry:
                 "Use limit and offset. The response includes total and hasMore."
             ),
             input_schema=_object_schema(
-                {"app_id": app_id, "attempt_id": attempt_id},
+                {
+                    "app_id": app_id,
+                    "attempt_id": attempt_id,
+                    "limit": _integer("Page size. Values outside 1..100 are clamped."),
+                    "offset": _integer("Zero-based page offset.", 0),
+                },
                 ["app_id", "attempt_id"],
             ),
             handler=lambda arguments: client.list_containers(

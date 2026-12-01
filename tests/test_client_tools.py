@@ -246,6 +246,102 @@ class ClientToolTests(unittest.TestCase):
             ["container_2_1_01_000001", "container_2_1_01_000002"],
         )
 
+        second = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_2_1",
+                "attempt_id": "appattempt_2_1_000001",
+                "limit": 2,
+                "offset": 2,
+            },
+        )
+        self.assertEqual(second["offset"], 2)
+        self.assertFalse(second["hasMore"])
+        self.assertEqual(
+            [item["id"] for item in second["containers"]],
+            ["container_2_1_01_000003"],
+        )
+
+        clamped = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_2_1",
+                "attempt_id": "appattempt_2_1_000001",
+                "limit": 9999,
+            },
+        )
+        self.assertEqual(clamped["limit"], 100)
+        self.assertFalse(clamped["hasMore"])
+
+        zero = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_2_1",
+                "attempt_id": "appattempt_2_1_000001",
+                "limit": 0,
+            },
+        )
+        self.assertEqual(zero["limit"], 1)
+
+        past = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_2_1",
+                "attempt_id": "appattempt_2_1_000001",
+                "offset": 99,
+            },
+        )
+        self.assertEqual(past["containers"], [])
+        self.assertFalse(past["hasMore"])
+
+    def test_container_shapes(self) -> None:
+        cases = [
+            ([{"id": "a"}], [{"id": "a"}]),
+            ("not a dict", []),
+            ({"containers": {"container": [{"id": "a"}]}}, [{"id": "a"}]),
+            ({"containers": {"container": "bad"}}, []),
+            ({"containers": [{"id": "a"}]}, [{"id": "a"}]),
+            ({"containers": None, "container": [{"id": "a"}]}, [{"id": "a"}]),
+            ({"containers": None}, []),
+            ({"container": "bad"}, []),
+        ]
+        for payload, expected in cases:
+            with self.subTest(payload=payload):
+                self.assertEqual(_container_items(payload), expected)
+
+        listed = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_3_1",
+                "attempt_id": "appattempt_3_1_000001",
+            },
+        )
+        self.assertEqual(
+            [item["id"] for item in listed["containers"]],
+            ["container_3_1_01_000001", "container_3_1_01_000002"],
+        )
+
+        bare = self._payload(
+            "burrow_list_containers",
+            {
+                "app_id": "application_4_1",
+                "attempt_id": "appattempt_4_1_000001",
+            },
+        )
+        self.assertEqual(
+            [item["id"] for item in bare["containers"]],
+            ["container_4_1_01_000001"],
+        )
+
+    def test_container_page_argument_validation(self) -> None:
+        for arguments in (
+            {"limit": True},
+            {"offset": True},
+            {"offset": -1},
+        ):
+            with self.assertRaises(ValidationError):
+                self.client.list_containers("application_1_1", "appattempt_1_1_000001", **arguments)
+
     def test_log_listing(self) -> None:
         payload = self._payload(
             "burrow_list_log_files",
