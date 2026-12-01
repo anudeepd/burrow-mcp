@@ -12,6 +12,7 @@ from . import __version__
 from .client import BurrowClient
 from .credentials import (
     FileCredentialStore,
+    default_credential_file,
     native_store,
     selected_store,
 )
@@ -23,6 +24,7 @@ from .errors import (
     CredentialStoreUnavailable,
     SettingsError,
 )
+from .paths import default_config_dir
 from .server import run_stdio
 from .settings import (
     PROXY_AUTH_MODES,
@@ -94,6 +96,73 @@ def _run_credentials_clear(target: CredentialTarget) -> int:
         removed = store.delete()
     print("Proxy credential: {0}".format("cleared" if removed else "absent"))
     return 0
+
+
+def _run_uninstall(args: argparse.Namespace) -> int:
+    dry_run = bool(getattr(args, "dry_run", False))
+    target = _target_from_env()
+    failed = False
+
+    config_path = default_config_file()
+    if not config_path.exists():
+        print("No configuration file at {0}.".format(config_path))
+    elif dry_run:
+        print("Would remove configuration: {0}".format(config_path))
+    else:
+        try:
+            config_path.unlink()
+            print("Removed configuration: {0}".format(config_path))
+        except OSError as exc:
+            print(
+                "burrow-mcp: cannot remove {0}: {1}".format(config_path, exc),
+                file=sys.stderr,
+            )
+            failed = True
+
+    store = native_store(target)
+    if store is None:
+        print("No native credential store is available.")
+    elif dry_run:
+        print("Would remove proxy credential from {0}.".format(store.name))
+    else:
+        try:
+            if store.delete():
+                print("Removed proxy credential from {0}.".format(store.name))
+            else:
+                print("No proxy credential in {0}.".format(store.name))
+        except CredentialStoreError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            failed = True
+
+    fallback_path = default_credential_file()
+    if not fallback_path.exists():
+        print("No fallback credential file at {0}.".format(fallback_path))
+    elif dry_run:
+        print("Would remove fallback credential file: {0}".format(fallback_path))
+    else:
+        fallback = FileCredentialStore(target, fallback_path)
+        try:
+            if fallback.delete():
+                print("Removed fallback credential file: {0}".format(fallback_path))
+            else:
+                print(
+                    "Fallback credential file belongs to another target. Not removed: {0}".format(
+                        fallback_path
+                    )
+                )
+        except CredentialStoreError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            failed = True
+
+    if dry_run:
+        print("Dry run. No files or credentials changed.")
+        return 0
+
+    try:
+        default_config_dir().rmdir()
+    except OSError:
+        pass
+    return 1 if failed else 0
 
 
 def _ask(prompt: str, default: Optional[str] = None) -> str:
@@ -202,6 +271,15 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor = subparsers.add_parser("doctor", help="Check configuration and Burrow access.")
     doctor.add_argument("--json", action="store_true", help="Print JSON.")
 
+    uninstall = subparsers.add_parser(
+        "uninstall", help="Remove the configuration file and proxy credential."
+    )
+    uninstall.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show what would be removed without changing anything.",
+    )
+
     credentials = subparsers.add_parser(
         "credentials", help="Manage the proxy password in the native store."
     )
@@ -259,6 +337,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if command == "setup":
         return _run_setup(args)
+
+    if command == "uninstall":
+        return _run_uninstall(args)
 
     try:
         settings = Settings.load(os.environ)
