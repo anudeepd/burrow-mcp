@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Tuple
 
-from .errors import HttpError, TransportError
+from .errors import PROXY_AUTH_FAILED_MESSAGE, HttpError, TransportError
 from .sanitize import sanitize_text
 from .settings import Settings
 
@@ -363,7 +363,7 @@ class CurlTransport:
             status, response_headers = _parse_header_file(raw_headers)
             if status == 407:
                 temporary.unlink(missing_ok=True)
-                raise HttpError(407, "Proxy authentication failed.", url)
+                raise HttpError(407, PROXY_AUTH_FAILED_MESSAGE, url)
             if proc.returncode != 0:
                 detail = ""
                 try:

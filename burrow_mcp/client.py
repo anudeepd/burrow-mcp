@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 from .credentials import CredentialResolver
 from .credentials_model import CredentialTarget
 from .errors import (
+    PROXY_AUTH_FAILED_MESSAGE,
     CredentialError,
     HttpError,
     InvalidResponseError,
@@ -253,6 +254,8 @@ class BurrowClient:
                 url,
                 **request_kwargs,
             )
+        if response.status == 407:
+            raise HttpError(407, PROXY_AUTH_FAILED_MESSAGE, url)
         if not 200 <= response.status < 300:
             detail = sanitize_text(
                 response.body,

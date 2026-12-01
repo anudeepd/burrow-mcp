@@ -13,7 +13,12 @@ from burrow_mcp.client import (
     _validate_node,
     _validate_surface_path,
 )
-from burrow_mcp.errors import HttpError, InvalidResponseError, ValidationError
+from burrow_mcp.errors import (
+    PROXY_AUTH_FAILED_MESSAGE,
+    HttpError,
+    InvalidResponseError,
+    ValidationError,
+)
 from burrow_mcp.settings import Settings
 from burrow_mcp.transport import DownloadResponse, HttpResponse
 
@@ -376,7 +381,7 @@ class ClientBehaviorTests(unittest.TestCase):
         client = BurrowClient(settings(), transport=transport, password_provider=lambda: None)
         with self.assertRaises(HttpError) as context:
             client._request_url("https://burrow/api")
-        self.assertEqual(context.exception.detail, "No response body")
+        self.assertEqual(context.exception.detail, PROXY_AUTH_FAILED_MESSAGE)
 
     def test_events_success_and_request_config(self) -> None:
         transport = FakeTransport(

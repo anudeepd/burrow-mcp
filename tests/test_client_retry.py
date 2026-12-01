@@ -4,7 +4,12 @@ import json
 import unittest
 
 from burrow_mcp.client import BurrowClient
-from burrow_mcp.errors import CredentialError, HttpError, InvalidResponseError
+from burrow_mcp.errors import (
+    PROXY_AUTH_FAILED_MESSAGE,
+    CredentialError,
+    HttpError,
+    InvalidResponseError,
+)
 from burrow_mcp.settings import Settings
 from burrow_mcp.transport import HttpResponse
 
@@ -92,7 +97,21 @@ class ClientRetryTests(unittest.TestCase):
         with self.assertRaises(HttpError) as context:
             client.meta()
         self.assertEqual(context.exception.status, 407)
+        self.assertEqual(context.exception.detail, PROXY_AUTH_FAILED_MESSAGE)
+        self.assertNotIn("denied", context.exception.detail)
         self.assertEqual(len(lookups), 2)
+
+    def test_other_http_error_with_empty_body_keeps_default_detail(self) -> None:
+        transport = FakeTransport([HttpResponse(500, {}, b"")])
+        client = BurrowClient(
+            Settings.from_env({"BURROW_BASE_URL": "https://burrow"}),
+            transport=transport,
+            password_provider=lambda: None,
+        )
+        with self.assertRaises(HttpError) as context:
+            client.meta()
+        self.assertEqual(context.exception.status, 500)
+        self.assertEqual(context.exception.detail, "No response body")
 
     def test_missing_basic_password_fails_before_request(self) -> None:
         transport = FakeTransport([])

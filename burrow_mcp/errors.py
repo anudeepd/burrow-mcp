@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+PROXY_AUTH_FAILED_MESSAGE = (
+    "Proxy authentication failed. Check the proxy user name and password. "
+    "For Gemini CLI, run `gemini extensions config burrow`. "
+    "For a standalone install, run `burrow-mcp credentials set proxy`."
+)
+
 
 class BurrowMcpError(Exception):
     """Base error for expected Burrow MCP failures."""
