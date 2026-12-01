@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -27,6 +28,17 @@ class FakeStore:
 
 
 class SetupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.gemini_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.gemini_dir.cleanup)
+        self.gemini_path = Path(self.gemini_dir.name) / ".gemini" / "settings.json"
+        self.gemini_patch = patch(
+            "burrow_mcp.cli.default_gemini_settings_file",
+            return_value=self.gemini_path,
+        )
+        self.gemini_patch.start()
+        self.addCleanup(self.gemini_patch.stop)
+
     def test_interactive_setup_with_basic_proxy(self) -> None:
         store = FakeStore()
         with tempfile.TemporaryDirectory() as directory:
@@ -54,6 +66,85 @@ class SetupTests(unittest.TestCase):
                 },
             )
             self.assertIn("Configuration saved", output.getvalue())
+            self.assertIn("Gemini CLI MCP server added", output.getvalue())
+            gemini = json.loads(self.gemini_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                gemini["mcpServers"]["burrow"],
+                {
+                    "command": sys.executable,
+                    "args": ["-m", "burrow_mcp", "serve"],
+                },
+            )
+
+    def test_setup_preserves_other_gemini_settings(self) -> None:
+        self.gemini_path.parent.mkdir(parents=True)
+        self.gemini_path.write_text(
+            json.dumps(
+                {
+                    "theme": "dark",
+                    "mcpServers": {"other": {"command": "other"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            with (
+                patch("burrow_mcp.cli.default_config_file", return_value=config_path),
+                patch("burrow_mcp.cli.native_store", side_effect=AssertionError),
+                patch("builtins.input", side_effect=AssertionError("prompt")),
+                patch("burrow_mcp.cli.getpass.getpass", side_effect=AssertionError),
+            ):
+                args = cli._build_parser().parse_args(
+                    ["setup", "--base-url", "https://burrow", "--proxy-url", ""]
+                )
+                self.assertEqual(cli._run_setup(args), 0)
+        gemini = json.loads(self.gemini_path.read_text(encoding="utf-8"))
+        self.assertEqual(gemini["theme"], "dark")
+        self.assertEqual(gemini["mcpServers"]["other"], {"command": "other"})
+        self.assertEqual(gemini["mcpServers"]["burrow"]["command"], sys.executable)
+
+    def test_setup_no_gemini_skips_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            with (
+                patch("burrow_mcp.cli.default_config_file", return_value=config_path),
+                patch("burrow_mcp.cli.native_store", side_effect=AssertionError),
+                patch("builtins.input", side_effect=AssertionError("prompt")),
+                patch("burrow_mcp.cli.getpass.getpass", side_effect=AssertionError),
+            ):
+                args = cli._build_parser().parse_args(
+                    [
+                        "setup",
+                        "--base-url",
+                        "https://burrow",
+                        "--proxy-url",
+                        "",
+                        "--no-gemini",
+                    ]
+                )
+                self.assertEqual(cli._run_setup(args), 0)
+        self.assertFalse(self.gemini_path.exists())
+
+    def test_invalid_gemini_settings_return_one(self) -> None:
+        self.gemini_path.parent.mkdir(parents=True)
+        self.gemini_path.write_text("{", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            errors = io.StringIO()
+            with (
+                patch("burrow_mcp.cli.default_config_file", return_value=config_path),
+                patch("burrow_mcp.cli.native_store", side_effect=AssertionError),
+                patch("builtins.input", side_effect=AssertionError("prompt")),
+                patch("burrow_mcp.cli.getpass.getpass", side_effect=AssertionError),
+                redirect_stderr(errors),
+            ):
+                args = cli._build_parser().parse_args(
+                    ["setup", "--base-url", "https://burrow", "--proxy-url", ""]
+                )
+                self.assertEqual(cli._run_setup(args), 1)
+            self.assertTrue(config_path.exists())
+            self.assertIn("not valid JSON", errors.getvalue())
 
     def test_flags_skip_prompts_and_store_ntlm_password(self) -> None:
         store = FakeStore()

@@ -1,0 +1,160 @@
+"""Merge the Burrow MCP server into Gemini CLI settings."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List
+
+from .errors import SettingsError
+
+SERVER_NAME = "burrow"
+SETTINGS_DIR = ".gemini"
+
+
+def default_settings_file() -> Path:
+    root = os.environ.get("GEMINI_CLI_HOME") or str(Path.home())
+    return Path(root) / SETTINGS_DIR / "settings.json"
+
+
+def server_entry() -> Dict[str, Any]:
+    return {
+        "command": sys.executable,
+        "args": ["-m", "burrow_mcp", "serve"],
+    }
+
+
+def _read(path: Path) -> Dict[str, Any]:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except OSError as exc:
+        raise SettingsError("Cannot read Gemini settings file {0}".format(path)) from exc
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise SettingsError("Gemini settings file {0} is not valid JSON".format(path)) from exc
+    if not isinstance(data, dict):
+        raise SettingsError("Gemini settings file {0} must contain a JSON object".format(path))
+    return data
+
+
+def _servers(data: Dict[str, Any], path: Path) -> Dict[str, Any]:
+    servers = data.get("mcpServers")
+    if servers is None:
+        return {}
+    if not isinstance(servers, dict):
+        raise SettingsError(
+            "Gemini settings file {0} key mcpServers must be an object".format(path)
+        )
+    return servers
+
+
+def _write(path: Path, data: Dict[str, Any]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(path.parent, 0o700)
+        fd, temporary = tempfile.mkstemp(prefix=".settings-", suffix=".json", dir=str(path.parent))
+        try:
+            os.chmod(temporary, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                fd = -1
+                json.dump(data, handle, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+            if os.name == "posix":
+                os.chmod(path, 0o600)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+    except OSError as exc:
+        raise SettingsError("Cannot write Gemini settings file {0}".format(path)) from exc
+
+
+def extension_dir() -> Path:
+    return default_settings_file().parent / "extensions" / SERVER_NAME
+
+
+def _remove_key(path: Path, key: str) -> bool:
+    data = _read(path)
+    if key not in data:
+        return False
+    del data[key]
+    if data:
+        _write(path, data)
+    else:
+        path.unlink(missing_ok=True)
+    return True
+
+
+def remove_extension() -> List[str]:
+    removed: List[str] = []
+    directory = extension_dir()
+    if directory.is_symlink() or directory.is_file():
+        try:
+            directory.unlink()
+        except OSError as exc:
+            raise SettingsError("Cannot remove Gemini extension {0}".format(directory)) from exc
+        removed.append(str(directory))
+    elif directory.exists():
+        try:
+            shutil.rmtree(directory)
+        except OSError as exc:
+            raise SettingsError("Cannot remove Gemini extension {0}".format(directory)) from exc
+        removed.append(str(directory))
+
+    parent = directory.parent
+    for name in ("extension-enablement.json", "mcp-server-enablement.json"):
+        path = parent / name
+        try:
+            if _remove_key(path, SERVER_NAME):
+                removed.append(str(path))
+        except SettingsError:
+            continue
+    return removed
+
+
+def add_server(path: Path) -> str:
+    data = _read(path)
+    servers = _servers(data, path)
+    existed = SERVER_NAME in servers
+    servers[SERVER_NAME] = server_entry()
+    data["mcpServers"] = servers
+    _write(path, data)
+    return "updated" if existed else "added"
+
+
+def remove_server(path: Path) -> str:
+    data = _read(path)
+    servers = _servers(data, path)
+    if SERVER_NAME not in servers:
+        return "absent"
+    del servers[SERVER_NAME]
+    if servers:
+        data["mcpServers"] = servers
+    else:
+        data.pop("mcpServers", None)
+    if data:
+        _write(path, data)
+        return "removed"
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise SettingsError("Cannot remove Gemini settings file {0}".format(path)) from exc
+    return "removed_empty"

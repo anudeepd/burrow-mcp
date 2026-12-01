@@ -7,49 +7,7 @@ the corporate proxy behavior matches a normal `curl` command.
 The package uses only the Python standard library and Python 3.9 or later. It
 does not modify or import the Burrow repository.
 
-## Gemini CLI extension
-
-For Gemini CLI, install the repository as an extension:
-
-```sh
-gemini extensions install https://github.com/anudeepd/burrow-mcp
-```
-
-Gemini CLI prompts for the Burrow base URL, proxy URL, proxy user name, proxy
-authentication mode, proxy password, optional Burrow authorization header, and
-CA bundle during install. The proxy password and the authorization header go to
-the system keychain. The other values go to the extension `.env` file.
-
-The extension starts the MCP server with the `node` launcher in
-`scripts/launcher.mjs`. The launcher finds Python 3.9 or later and runs the
-bundled Python package directly. It does not create a virtual environment and
-does not install a wheel. You need `node`, Python 3.9 or later, and `curl`.
-
-To change the settings later:
-
-```sh
-gemini extensions config burrow
-```
-
-The extension also provides:
-
-- A `SessionStart` hook that reports missing Python or incomplete settings.
-- A `BeforeTool` hook that blocks Burrow tool calls with a setup message when
-  the configuration is incomplete.
-- `/burrow:doctor`, `/burrow:triage`, and `/burrow:uninstall` commands.
-- The `burrow-triage` and `burrow-cluster-health` skills.
-- A policy that asks before `burrow_download` writes a file to disk.
-
-For local development, link the repository instead of installing a copy:
-
-```sh
-gemini extensions link .
-```
-
-Restart Gemini CLI after command or skill changes. Use `gemini extensions
-validate .` to check the manifest and assets.
-
-## Standalone install
+## Install
 
 Build the wheel from this directory:
 
@@ -65,7 +23,10 @@ python3 -m venv ~/.venvs/burrow-mcp
 ~/.venvs/burrow-mcp/bin/burrow-mcp --version
 ```
 
-## Configure
+The wheel is the only artifact. Setup writes the Gemini CLI entry from the
+Python interpreter in this environment. No extension install is needed.
+
+## Setup
 
 Run the setup command one time:
 
@@ -75,6 +36,27 @@ Run the setup command one time:
 
 Run the command as the same user account that runs the MCP client. The native
 credential stores are bound to that account.
+
+Setup also writes the Burrow MCP server to the user Gemini settings file. It
+uses the Python interpreter that runs setup, so the entry points at the same
+virtual environment.
+
+```json
+{
+  "mcpServers": {
+    "burrow": {
+      "command": "/Users/you/.venvs/burrow-mcp/bin/python",
+      "args": ["-m", "burrow_mcp", "serve"]
+    }
+  }
+}
+```
+
+The file is `~/.gemini/settings.json`. Set `GEMINI_CLI_HOME` to use a different
+Gemini home directory. Setup merges the entry and keeps every other server and
+setting. Restart Gemini CLI after setup.
+
+Pass `--no-gemini` when you do not use Gemini CLI.
 
 The command asks for these values:
 
@@ -162,40 +144,31 @@ burrow-mcp serve
 
 ## Uninstall
 
-### Gemini CLI extension
-
-Remove the extension:
-
-```sh
-gemini extensions uninstall burrow
-```
-
-This removes the extension copy, hooks, skills, commands, and the extension
-`.env` file. It does not remove the extension's sensitive settings from the OS
-keychain. As of Gemini CLI 0.71.1, the keychain service is
-`Gemini CLI Extensions burrow <extension ID>`. Note the ID from
-`gemini extensions list` before you uninstall, then remove the secret items
-with your OS keychain tool if your policy requires it.
-
-The download directory `~/Downloads/burrow-mcp` is not removed. Delete it if you
-no longer need the files.
-
-### Standalone install
-
 Preview the removal:
 
 ```sh
 burrow-mcp uninstall --dry-run
 ```
 
-Remove the config file and proxy credential:
+Remove everything the wheel created:
 
 ```sh
 burrow-mcp uninstall
 ```
 
-This command does not remove the virtual environment, the wheel, or downloads.
-Remove the environment yourself when you no longer need it.
+The command removes:
+
+- The Burrow configuration file.
+- The proxy credential from the native store.
+- The fallback plaintext credential file.
+- The `mcpServers.burrow` entry from `~/.gemini/settings.json`.
+- The Gemini settings file when it becomes empty.
+- A legacy Burrow Gemini extension directory.
+- The Burrow entries from Gemini's extension and MCP enablement files.
+
+The command does not remove the virtual environment or downloads. The virtual
+environment belongs to you. Delete it after the command if you want a full
+cleanup.
 
 macOS and Linux:
 
@@ -211,7 +184,14 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.venvs\burrow-mcp"
 Remove-Item -Recurse -Force "$env:USERPROFILE\Downloads\burrow-mcp"
 ```
 
+If you installed the optional repository extension in the past, Gemini can
+keep its sensitive settings in the OS keychain. The wheel removes the extension
+directory and enablement entries but not those keychain items.
+
 ## MCP client configuration
+
+Setup writes this entry to `~/.gemini/settings.json` automatically. Use the same
+block for another MCP client.
 
 macOS and Linux:
 
@@ -219,8 +199,8 @@ macOS and Linux:
 {
   "mcpServers": {
     "burrow": {
-      "command": "/Users/you/.venvs/burrow-mcp/bin/burrow-mcp",
-      "args": ["serve"]
+      "command": "/Users/you/.venvs/burrow-mcp/bin/python",
+      "args": ["-m", "burrow_mcp", "serve"]
     }
   }
 }
@@ -232,8 +212,8 @@ Windows:
 {
   "mcpServers": {
     "burrow": {
-      "command": "C:\\Users\\you\\.venvs\\burrow-mcp\\Scripts\\burrow-mcp.exe",
-      "args": ["serve"]
+      "command": "C:\\Users\\you\\.venvs\\burrow-mcp\\Scripts\\python.exe",
+      "args": ["-m", "burrow_mcp", "serve"]
     }
   }
 }

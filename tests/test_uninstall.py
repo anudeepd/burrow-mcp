@@ -12,7 +12,7 @@ from typing import Optional
 from unittest.mock import patch
 
 from burrow_mcp import cli
-from burrow_mcp.errors import CredentialStoreError
+from burrow_mcp.errors import CredentialStoreError, SettingsError
 
 
 class FakeStore:
@@ -40,6 +40,22 @@ def write_fallback(path: Path, service: str = "burrow-mcp") -> None:
 
 
 class UninstallTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.gemini_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.gemini_dir.cleanup)
+        self.gemini_path = Path(self.gemini_dir.name) / ".gemini" / "settings.json"
+        for target in (
+            "burrow_mcp.cli.default_gemini_settings_file",
+            "burrow_mcp.gemini.default_settings_file",
+        ):
+            patcher = patch(target, return_value=self.gemini_path)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_gemini(self, data) -> None:
+        self.gemini_path.parent.mkdir(parents=True, exist_ok=True)
+        self.gemini_path.write_text(json.dumps(data), encoding="utf-8")
+
     def run_uninstall(self, root: Path, dry_run: bool, store):
         config_path = root / "config.json"
         fallback_path = root / "credentials.json"
@@ -63,6 +79,23 @@ class UninstallTests(unittest.TestCase):
             fallback_path = root / "credentials.json"
             config_path.write_text("{}", encoding="utf-8")
             write_fallback(fallback_path)
+            self.write_gemini(
+                {
+                    "theme": "dark",
+                    "mcpServers": {
+                        "burrow": {"command": "old"},
+                        "other": {"command": "other"},
+                    },
+                }
+            )
+            extension = self.gemini_path.parent / "extensions" / "burrow"
+            extension.mkdir(parents=True)
+            (extension / "marker").write_text("x", encoding="utf-8")
+            enablement = self.gemini_path.parent / "extensions" / "extension-enablement.json"
+            enablement.write_text(
+                json.dumps({"burrow": {"overrides": []}, "other": {"overrides": []}}),
+                encoding="utf-8",
+            )
             store = FakeStore()
             code, output, errors, config_path, fallback_path = self.run_uninstall(
                 root, dry_run=False, store=store
@@ -75,6 +108,35 @@ class UninstallTests(unittest.TestCase):
             self.assertIn("Removed configuration", output)
             self.assertIn("Removed proxy credential from test-store", output)
             self.assertIn("Removed fallback credential file", output)
+            self.assertIn("Removed Burrow MCP server", output)
+            self.assertIn("Removed legacy Gemini extension state", output)
+            gemini = json.loads(self.gemini_path.read_text(encoding="utf-8"))
+            self.assertEqual(gemini["theme"], "dark")
+            self.assertEqual(gemini["mcpServers"], {"other": {"command": "other"}})
+            self.assertFalse(extension.exists())
+            self.assertEqual(
+                json.loads(enablement.read_text(encoding="utf-8")),
+                {"other": {"overrides": []}},
+            )
+
+    def test_removes_an_empty_gemini_settings_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_gemini({"mcpServers": {"burrow": {"command": "old"}}})
+            code, output, errors, _, _ = self.run_uninstall(root, dry_run=False, store=None)
+            self.assertEqual(code, 0)
+            self.assertEqual(errors, "")
+            self.assertFalse(self.gemini_path.exists())
+            self.assertIn("empty settings file", output)
+
+    def test_invalid_gemini_settings_return_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.gemini_path.parent.mkdir(parents=True)
+            self.gemini_path.write_text("{", encoding="utf-8")
+            code, _, errors, _, _ = self.run_uninstall(root, dry_run=False, store=None)
+            self.assertEqual(code, 1)
+            self.assertIn("not valid JSON", errors)
 
     def test_dry_run_changes_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -83,6 +145,9 @@ class UninstallTests(unittest.TestCase):
             fallback_path = root / "credentials.json"
             config_path.write_text("{}", encoding="utf-8")
             write_fallback(fallback_path)
+            self.write_gemini({"mcpServers": {"burrow": {"command": "old"}}})
+            extension = self.gemini_path.parent / "extensions" / "burrow"
+            extension.mkdir(parents=True)
             store = FakeStore()
             code, output, _, config_path, fallback_path = self.run_uninstall(
                 root, dry_run=True, store=store
@@ -90,11 +155,34 @@ class UninstallTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertTrue(config_path.exists())
             self.assertTrue(fallback_path.exists())
+            self.assertTrue(self.gemini_path.exists())
+            self.assertTrue(extension.exists())
             self.assertEqual(store.deleted, 0)
             self.assertIn("Would remove configuration", output)
             self.assertIn("Would remove proxy credential from test-store", output)
             self.assertIn("Would remove fallback credential file", output)
+            self.assertIn("Would remove Burrow MCP server", output)
+            self.assertIn("Would remove legacy Gemini extension", output)
             self.assertIn("Dry run", output)
+
+    def test_extension_cleanup_failure_returns_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch(
+                "burrow_mcp.cli.remove_extension",
+                side_effect=SettingsError("cannot remove extension"),
+            ):
+                code, _, errors, _, _ = self.run_uninstall(root, dry_run=False, store=None)
+            self.assertEqual(code, 1)
+            self.assertIn("cannot remove extension", errors)
+
+    def test_dry_run_without_gemini_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, output, _, _, _ = self.run_uninstall(root, dry_run=True, store=None)
+            self.assertEqual(code, 0)
+            self.assertIn("No Gemini settings file", output)
+            self.assertNotIn("Would remove legacy Gemini extension", output)
 
     def test_missing_paths_and_native_store(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

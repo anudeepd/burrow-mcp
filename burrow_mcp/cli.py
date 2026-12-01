@@ -24,6 +24,14 @@ from .errors import (
     CredentialStoreUnavailable,
     SettingsError,
 )
+from .gemini import (
+    add_server,
+    remove_extension,
+    remove_server,
+)
+from .gemini import (
+    default_settings_file as default_gemini_settings_file,
+)
 from .paths import default_config_dir
 from .server import run_stdio
 from .settings import (
@@ -154,6 +162,38 @@ def _run_uninstall(args: argparse.Namespace) -> int:
             print("burrow-mcp: {0}".format(exc), file=sys.stderr)
             failed = True
 
+    gemini_path = default_gemini_settings_file()
+    if dry_run:
+        if gemini_path.exists():
+            print("Would remove Burrow MCP server from {0}.".format(gemini_path))
+        else:
+            print("No Gemini settings file at {0}.".format(gemini_path))
+        extension = gemini_path.parent / "extensions" / "burrow"
+        if extension.is_symlink() or extension.exists():
+            print("Would remove legacy Gemini extension: {0}.".format(extension))
+    else:
+        try:
+            action = remove_server(gemini_path)
+        except SettingsError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            failed = True
+        else:
+            if action == "removed":
+                print("Removed Burrow MCP server from {0}.".format(gemini_path))
+            elif action == "removed_empty":
+                print("Removed Burrow MCP server and empty settings file {0}.".format(gemini_path))
+            else:
+                print("No Burrow MCP server in {0}.".format(gemini_path))
+
+        try:
+            removed = remove_extension()
+        except SettingsError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            failed = True
+        else:
+            for path in removed:
+                print("Removed legacy Gemini extension state: {0}.".format(path))
+
     if dry_run:
         print("Dry run. No files or credentials changed.")
         return 0
@@ -240,6 +280,21 @@ def _run_setup(args: argparse.Namespace) -> int:
     print("Configuration saved to {0}.".format(config_path))
     if store is not None:
         print("Proxy password stored in {0}.".format(store.name))
+
+    if not getattr(args, "no_gemini", False):
+        gemini_path = default_gemini_settings_file()
+        try:
+            action = add_server(gemini_path)
+        except SettingsError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            return 1
+        print(
+            "Gemini CLI MCP server {0} in {1}.".format(
+                "updated" if action == "updated" else "added", gemini_path
+            )
+        )
+        print("Restart Gemini CLI to load it.")
+
     print("Run `burrow-mcp doctor` to verify.")
     return 0
 
@@ -266,6 +321,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-plaintext-fallback",
         action="store_true",
         help="Store the proxy password in a private plaintext file when no native store exists.",
+    )
+    setup.add_argument(
+        "--no-gemini",
+        action="store_true",
+        help="Do not add the MCP server to Gemini CLI settings.",
     )
 
     doctor = subparsers.add_parser("doctor", help="Check configuration and Burrow access.")
