@@ -167,8 +167,13 @@ The command removes:
 - The Burrow entries from Gemini's extension and MCP enablement files.
 
 The command does not remove the virtual environment or downloads. The virtual
-environment belongs to you. Delete it after the command if you want a full
-cleanup.
+environment belongs to you. Uninstall prints the exact command to delete the
+running environment. Use it after the command exits if you want a full cleanup.
+For example:
+
+```text
+To remove the Python environment, run: rm -rf /Users/you/.venvs/burrow-mcp
+```
 
 macOS and Linux:
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
+import shlex
 import sys
 from typing import Optional, Sequence
 
@@ -106,6 +107,14 @@ def _run_credentials_clear(target: CredentialTarget) -> int:
     return 0
 
 
+def _venv_removal_hint() -> Optional[str]:
+    if sys.prefix == sys.base_prefix:
+        return None
+    if os.name == "nt":
+        return 'Remove-Item -Recurse -Force "{0}"'.format(sys.prefix)
+    return "rm -rf {0}".format(shlex.quote(sys.prefix))
+
+
 def _run_uninstall(args: argparse.Namespace) -> int:
     dry_run = bool(getattr(args, "dry_run", False))
     target = _target_from_env()
@@ -202,6 +211,10 @@ def _run_uninstall(args: argparse.Namespace) -> int:
         default_config_dir().rmdir()
     except OSError:
         pass
+
+    hint = _venv_removal_hint()
+    if hint:
+        print("To remove the Python environment, run: {0}".format(hint))
     return 1 if failed else 0
 
 

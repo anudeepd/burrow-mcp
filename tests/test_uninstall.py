@@ -176,6 +176,47 @@ class UninstallTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("cannot remove extension", errors)
 
+    def test_prints_the_posix_venv_removal_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch("burrow_mcp.cli.sys.prefix", "/tmp/venv with space"),
+                patch("burrow_mcp.cli.sys.base_prefix", "/usr"),
+                patch("burrow_mcp.cli.os.name", "posix"),
+            ):
+                code, output, _, _, _ = self.run_uninstall(root, dry_run=False, store=None)
+            self.assertEqual(code, 0)
+            self.assertIn(
+                "To remove the Python environment, run: rm -rf '/tmp/venv with space'",
+                output,
+            )
+
+    def test_prints_the_windows_venv_removal_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch("burrow_mcp.cli.sys.prefix", "C:\\venv with space"),
+                patch("burrow_mcp.cli.sys.base_prefix", "C:\\Python"),
+                patch("burrow_mcp.cli.os.name", "nt"),
+            ):
+                code, output, _, _, _ = self.run_uninstall(root, dry_run=False, store=None)
+            self.assertEqual(code, 0)
+            self.assertIn(
+                'To remove the Python environment, run: Remove-Item -Recurse -Force "C:\\venv with space"',
+                output,
+            )
+
+    def test_omits_the_venv_command_outside_a_venv(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch("burrow_mcp.cli.sys.prefix", "/usr"),
+                patch("burrow_mcp.cli.sys.base_prefix", "/usr"),
+            ):
+                code, output, _, _, _ = self.run_uninstall(root, dry_run=False, store=None)
+            self.assertEqual(code, 0)
+            self.assertNotIn("To remove the Python environment", output)
+
     def test_dry_run_without_gemini_state(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
