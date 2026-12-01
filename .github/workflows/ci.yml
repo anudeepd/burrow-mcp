@@ -20,7 +20,9 @@ jobs:
         os:
           - ubuntu-24.04
           - windows-latest
-          - macos-latest
+          # The arm64 macOS pool is capacity constrained. The Intel image uses
+          # a different pool and runs the same macOS Keychain test.
+          - macos-15-intel
         python-version:
           - "3.9"
           - "3.12"
