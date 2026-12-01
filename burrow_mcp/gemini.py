@@ -89,6 +89,87 @@ def extension_dir() -> Path:
     return default_settings_file().parent / "extensions" / SERVER_NAME
 
 
+def assets_dir() -> Path:
+    return Path(__file__).parent / "assets" / "gemini"
+
+
+def _remove_directory(path: Path) -> None:
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.exists():
+        shutil.rmtree(path)
+
+
+def _enable_extension(settings_path: Path) -> None:
+    parent = settings_path.parent / "extensions"
+    for name in ("extension-enablement.json", "mcp-server-enablement.json"):
+        try:
+            _remove_key(parent / name, SERVER_NAME)
+        except SettingsError:
+            continue
+
+
+def install_extension(settings_path: Path, python: str, version: str) -> Path:
+    source = assets_dir()
+    if not source.is_dir():
+        raise SettingsError("Burrow extension assets are missing from the package")
+    directory = settings_path.parent / "extensions" / SERVER_NAME
+    try:
+        _remove_directory(directory)
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source, directory)
+    except OSError as exc:
+        raise SettingsError("Cannot install Gemini extension {0}".format(directory)) from exc
+
+    manifest = {
+        "name": SERVER_NAME,
+        "version": version,
+        "description": "Read-only Burrow, YARN, and Spark diagnostics.",
+        "contextFileName": "GEMINI.md",
+        "mcpServers": {
+            SERVER_NAME: {
+                "command": python,
+                "args": ["-m", "burrow_mcp", "serve"],
+                "timeout": 60000,
+            }
+        },
+    }
+    _write(directory / "gemini-extension.json", manifest)
+
+    hooks = {
+        "hooks": {
+            "SessionStart": [
+                {
+                    "hooks": [
+                        {
+                            "name": "burrow-setup-check",
+                            "type": "command",
+                            "command": '"{0}" -m burrow_mcp.hooks session-start'.format(python),
+                            "timeout": 15000,
+                        }
+                    ]
+                }
+            ],
+            "BeforeTool": [
+                {
+                    "matcher": "^mcp_burrow_",
+                    "hooks": [
+                        {
+                            "name": "burrow-config-guard",
+                            "type": "command",
+                            "command": '"{0}" -m burrow_mcp.hooks before-tool'.format(python),
+                            "timeout": 15000,
+                        }
+                    ],
+                }
+            ],
+        }
+    }
+    _write(directory / "hooks" / "hooks.json", hooks)
+    _enable_extension(settings_path)
+    return directory
+
+
 def _remove_key(path: Path, key: str) -> bool:
     data = _read(path)
     if key not in data:
@@ -104,15 +185,9 @@ def _remove_key(path: Path, key: str) -> bool:
 def remove_extension() -> List[str]:
     removed: List[str] = []
     directory = extension_dir()
-    if directory.is_symlink() or directory.is_file():
+    if directory.is_symlink() or directory.exists():
         try:
-            directory.unlink()
-        except OSError as exc:
-            raise SettingsError("Cannot remove Gemini extension {0}".format(directory)) from exc
-        removed.append(str(directory))
-    elif directory.exists():
-        try:
-            shutil.rmtree(directory)
+            _remove_directory(directory)
         except OSError as exc:
             raise SettingsError("Cannot remove Gemini extension {0}".format(directory)) from exc
         removed.append(str(directory))

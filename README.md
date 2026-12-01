@@ -24,7 +24,9 @@ python3 -m venv ~/.venvs/burrow-mcp
 ```
 
 The wheel is the only artifact. Setup writes the Gemini CLI entry from the
-Python interpreter in this environment. No extension install is needed.
+Python interpreter in this environment. It also installs the Burrow Gemini
+extension with skills, commands, hooks, context, and the download policy. No
+separate extension install is needed.
 
 ## Setup
 
@@ -134,6 +136,16 @@ burrow-mcp doctor --json
 The doctor command redacts secrets and exits 0 only when both API probes return
 valid JSON.
 
+Check the Gemini registration:
+
+```sh
+gemini mcp list
+gemini extensions list
+```
+
+`gemini mcp list` shows the Burrow server. `gemini extensions list` shows the
+Burrow extension and its skills.
+
 The MCP client starts the server. You can also start it by hand:
 
 ```sh
@@ -163,7 +175,7 @@ The command removes:
 - The fallback plaintext credential file.
 - The `mcpServers.burrow` entry from `~/.gemini/settings.json`.
 - The Gemini settings file when it becomes empty.
-- A legacy Burrow Gemini extension directory.
+- The Burrow Gemini extension directory.
 - The Burrow entries from Gemini's extension and MCP enablement files.
 
 The command does not remove the virtual environment or downloads. The virtual
@@ -189,9 +201,8 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.venvs\burrow-mcp"
 Remove-Item -Recurse -Force "$env:USERPROFILE\Downloads\burrow-mcp"
 ```
 
-If you installed the optional repository extension in the past, Gemini can
-keep its sensitive settings in the OS keychain. The wheel removes the extension
-directory and enablement entries but not those keychain items.
+The installed extension has no Gemini settings. It reads the wheel configuration
+and the proxy credential. There are no extension keychain items to clean.
 
 ## MCP client configuration
 

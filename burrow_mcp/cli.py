@@ -27,6 +27,7 @@ from .errors import (
 )
 from .gemini import (
     add_server,
+    install_extension,
     remove_extension,
     remove_server,
 )
@@ -179,7 +180,7 @@ def _run_uninstall(args: argparse.Namespace) -> int:
             print("No Gemini settings file at {0}.".format(gemini_path))
         extension = gemini_path.parent / "extensions" / "burrow"
         if extension.is_symlink() or extension.exists():
-            print("Would remove legacy Gemini extension: {0}.".format(extension))
+            print("Would remove Gemini extension: {0}.".format(extension))
     else:
         try:
             action = remove_server(gemini_path)
@@ -201,7 +202,7 @@ def _run_uninstall(args: argparse.Namespace) -> int:
             failed = True
         else:
             for path in removed:
-                print("Removed legacy Gemini extension state: {0}.".format(path))
+                print("Removed Gemini extension: {0}.".format(path))
 
     if dry_run:
         print("Dry run. No files or credentials changed.")
@@ -306,6 +307,12 @@ def _run_setup(args: argparse.Namespace) -> int:
                 "updated" if action == "updated" else "added", gemini_path
             )
         )
+        try:
+            extension = install_extension(gemini_path, sys.executable, __version__)
+        except SettingsError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            return 1
+        print("Gemini extension installed in {0}.".format(extension))
         print("Restart Gemini CLI to load it.")
 
     print("Run `burrow-mcp doctor` to verify.")

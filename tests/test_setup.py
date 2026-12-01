@@ -67,6 +67,7 @@ class SetupTests(unittest.TestCase):
             )
             self.assertIn("Configuration saved", output.getvalue())
             self.assertIn("Gemini CLI MCP server added", output.getvalue())
+            self.assertIn("Gemini extension installed", output.getvalue())
             gemini = json.loads(self.gemini_path.read_text(encoding="utf-8"))
             self.assertEqual(
                 gemini["mcpServers"]["burrow"],
@@ -75,6 +76,12 @@ class SetupTests(unittest.TestCase):
                     "args": ["-m", "burrow_mcp", "serve"],
                 },
             )
+            extension = self.gemini_path.parent / "extensions" / "burrow"
+            self.assertTrue((extension / "skills" / "burrow-triage" / "SKILL.md").is_file())
+            self.assertTrue((extension / "commands" / "burrow" / "doctor.toml").is_file())
+            self.assertTrue((extension / "GEMINI.md").is_file())
+            manifest = json.loads((extension / "gemini-extension.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["mcpServers"]["burrow"]["command"], sys.executable)
 
     def test_setup_preserves_other_gemini_settings(self) -> None:
         self.gemini_path.parent.mkdir(parents=True)
@@ -125,6 +132,28 @@ class SetupTests(unittest.TestCase):
                 )
                 self.assertEqual(cli._run_setup(args), 0)
         self.assertFalse(self.gemini_path.exists())
+        self.assertFalse((self.gemini_path.parent / "extensions" / "burrow").exists())
+
+    def test_extension_install_failure_returns_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            errors = io.StringIO()
+            with (
+                patch("burrow_mcp.cli.default_config_file", return_value=config_path),
+                patch("burrow_mcp.cli.native_store", side_effect=AssertionError),
+                patch("builtins.input", side_effect=AssertionError("prompt")),
+                patch("burrow_mcp.cli.getpass.getpass", side_effect=AssertionError),
+                patch(
+                    "burrow_mcp.cli.install_extension",
+                    side_effect=SettingsError("bad extension"),
+                ),
+                redirect_stderr(errors),
+            ):
+                args = cli._build_parser().parse_args(
+                    ["setup", "--base-url", "https://burrow", "--proxy-url", ""]
+                )
+                self.assertEqual(cli._run_setup(args), 1)
+            self.assertIn("bad extension", errors.getvalue())
 
     def test_invalid_gemini_settings_return_one(self) -> None:
         self.gemini_path.parent.mkdir(parents=True)

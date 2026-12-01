@@ -303,6 +303,86 @@ class GeminiTests(unittest.TestCase):
                 with self.assertRaises(SettingsError):
                     gemini.remove_extension()
 
+    def test_install_extension_copies_assets_and_writes_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / ".gemini"
+            settings = root / "settings.json"
+            enablement = root / "extensions" / "extension-enablement.json"
+            enablement.parent.mkdir(parents=True)
+            enablement.write_text(
+                json.dumps({"burrow": {"overrides": []}, "other": {"overrides": []}}),
+                encoding="utf-8",
+            )
+            mcp_enablement = root / "extensions" / "mcp-server-enablement.json"
+            mcp_enablement.write_text(json.dumps({"burrow": {"enabled": False}}), encoding="utf-8")
+            with patch("burrow_mcp.gemini.default_settings_file", return_value=settings):
+                installed = gemini.install_extension(settings, "/venv/bin/python", "9.9.9")
+            self.assertEqual(installed, root / "extensions" / "burrow")
+            manifest = json.loads((installed / "gemini-extension.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["name"], "burrow")
+            self.assertEqual(manifest["version"], "9.9.9")
+            self.assertEqual(
+                manifest["mcpServers"]["burrow"],
+                {
+                    "command": "/venv/bin/python",
+                    "args": ["-m", "burrow_mcp", "serve"],
+                    "timeout": 60000,
+                },
+            )
+            self.assertTrue((installed / "GEMINI.md").is_file())
+            self.assertTrue((installed / "skills" / "burrow-triage" / "SKILL.md").is_file())
+            self.assertTrue((installed / "skills" / "burrow-cluster-health" / "SKILL.md").is_file())
+            self.assertTrue((installed / "commands" / "burrow" / "doctor.toml").is_file())
+            self.assertTrue((installed / "policies" / "burrow.toml").is_file())
+            hooks = json.loads((installed / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+            self.assertIn(
+                "/venv/bin/python",
+                hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+            )
+            self.assertEqual(hooks["hooks"]["BeforeTool"][0]["matcher"], "^mcp_burrow_")
+            self.assertEqual(
+                json.loads(enablement.read_text(encoding="utf-8")),
+                {"other": {"overrides": []}},
+            )
+            self.assertFalse(mcp_enablement.exists())
+
+    def test_install_extension_replaces_an_existing_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / ".gemini"
+            settings = root / "settings.json"
+            target = root / "extensions" / "burrow"
+            target.mkdir(parents=True)
+            (target / "stale.txt").write_text("old", encoding="utf-8")
+            with patch("burrow_mcp.gemini.default_settings_file", return_value=settings):
+                gemini.install_extension(settings, "/venv/bin/python", "9.9.9")
+            self.assertFalse((target / "stale.txt").exists())
+            self.assertTrue((target / "GEMINI.md").is_file())
+
+    def test_install_extension_reports_missing_assets(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / ".gemini" / "settings.json"
+            with patch("burrow_mcp.gemini.assets_dir", return_value=Path(directory) / "missing"):
+                with self.assertRaises(SettingsError):
+                    gemini.install_extension(settings, "/venv/bin/python", "9.9.9")
+
+    def test_install_extension_reports_a_copy_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / ".gemini" / "settings.json"
+            with patch("burrow_mcp.gemini.shutil.copytree", side_effect=OSError("bad")):
+                with self.assertRaises(SettingsError):
+                    gemini.install_extension(settings, "/venv/bin/python", "9.9.9")
+
+    def test_install_extension_ignores_invalid_enablement(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / ".gemini"
+            settings = root / "settings.json"
+            enablement = root / "extensions" / "extension-enablement.json"
+            enablement.parent.mkdir(parents=True)
+            enablement.write_text("{", encoding="utf-8")
+            with patch("burrow_mcp.gemini.default_settings_file", return_value=settings):
+                installed = gemini.install_extension(settings, "/venv/bin/python", "9.9.9")
+            self.assertTrue((installed / "GEMINI.md").is_file())
+
     def test_remove_extension_ignores_invalid_enablement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

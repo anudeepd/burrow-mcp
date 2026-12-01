@@ -109,7 +109,7 @@ class UninstallTests(unittest.TestCase):
             self.assertIn("Removed proxy credential from test-store", output)
             self.assertIn("Removed fallback credential file", output)
             self.assertIn("Removed Burrow MCP server", output)
-            self.assertIn("Removed legacy Gemini extension state", output)
+            self.assertIn("Removed Gemini extension", output)
             gemini = json.loads(self.gemini_path.read_text(encoding="utf-8"))
             self.assertEqual(gemini["theme"], "dark")
             self.assertEqual(gemini["mcpServers"], {"other": {"command": "other"}})
@@ -162,7 +162,7 @@ class UninstallTests(unittest.TestCase):
             self.assertIn("Would remove proxy credential from test-store", output)
             self.assertIn("Would remove fallback credential file", output)
             self.assertIn("Would remove Burrow MCP server", output)
-            self.assertIn("Would remove legacy Gemini extension", output)
+            self.assertIn("Would remove Gemini extension", output)
             self.assertIn("Dry run", output)
 
     def test_extension_cleanup_failure_returns_one(self) -> None:
@@ -223,7 +223,7 @@ class UninstallTests(unittest.TestCase):
             code, output, _, _, _ = self.run_uninstall(root, dry_run=True, store=None)
             self.assertEqual(code, 0)
             self.assertIn("No Gemini settings file", output)
-            self.assertNotIn("Would remove legacy Gemini extension", output)
+            self.assertNotIn("Would remove Gemini extension", output)
 
     def test_missing_paths_and_native_store(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

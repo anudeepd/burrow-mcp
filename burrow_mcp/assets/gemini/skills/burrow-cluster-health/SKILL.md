@@ -27,4 +27,4 @@ Use only the read-only Burrow MCP tools. Report numbers with units and the colle
 
 ## Proxy failures
 
-If a call returns HTTP 407, tell the user to run `gemini extensions config burrow` and update the proxy password. For a standalone install, tell the user to run `burrow-mcp credentials set proxy`.
+If a call returns HTTP 407, tell the user to run `burrow-mcp credentials set proxy`.

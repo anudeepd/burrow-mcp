@@ -14,7 +14,7 @@ The Burrow MCP server provides read-only access to Apache YARN, Spark, Burrow, R
 
 ## Proxy authentication
 
-If a call fails with HTTP 407, the proxy rejected the user name or password. Tell the user to run `gemini extensions config burrow` and update the proxy password. For a standalone install, tell the user to run `burrow-mcp credentials set proxy`.
+If a call fails with HTTP 407, the proxy rejected the user name or password. Tell the user to run `burrow-mcp credentials set proxy`. If Burrow is not configured yet, tell the user to run `burrow-mcp setup`.
 
 ## Loaded skills
 
