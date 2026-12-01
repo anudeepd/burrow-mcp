@@ -83,6 +83,7 @@ class ExtensionTests(unittest.TestCase):
             "hooks/hooks.json",
             "commands/burrow/doctor.toml",
             "commands/burrow/triage.toml",
+            "commands/burrow/uninstall.toml",
             "skills/burrow-triage/SKILL.md",
             "skills/burrow-cluster-health/SKILL.md",
             "policies/burrow.toml",

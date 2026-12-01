@@ -1,0 +1,10 @@
+description = "Remove the Burrow extension, configuration, and credentials."
+prompt = """
+Explain how to uninstall Burrow. Do not run these commands yourself.
+
+1. Run `gemini extensions list` and note the Burrow extension ID.
+2. Run `gemini extensions uninstall burrow`.
+3. If you used the standalone setup on this machine, run `burrow-mcp uninstall`.
+4. Gemini CLI 0.71.1 can leave the extension's sensitive settings in the OS keychain. Remove the items for service `Gemini CLI Extensions burrow <extension ID>` with your OS keychain tool if your policy requires it.
+5. The download directory `~/Downloads/burrow-mcp` is not removed. Delete it if you no longer need the files.
+"""

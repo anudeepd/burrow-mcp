@@ -36,7 +36,7 @@ The extension also provides:
 - A `SessionStart` hook that reports missing Python or incomplete settings.
 - A `BeforeTool` hook that blocks Burrow tool calls with a setup message when
   the configuration is incomplete.
-- `/burrow:doctor` and `/burrow:triage` commands.
+- `/burrow:doctor`, `/burrow:triage`, and `/burrow:uninstall` commands.
 - The `burrow-triage` and `burrow-cluster-health` skills.
 - A policy that asks before `burrow_download` writes a file to disk.
 
@@ -159,6 +159,57 @@ burrow-mcp serve
 ```
 
 `burrow-mcp` without a subcommand also runs the stdio MCP server.
+
+## Uninstall
+
+### Gemini CLI extension
+
+Remove the extension:
+
+```sh
+gemini extensions uninstall burrow
+```
+
+This removes the extension copy, hooks, skills, commands, and the extension
+`.env` file. It does not remove the extension's sensitive settings from the OS
+keychain. As of Gemini CLI 0.71.1, the keychain service is
+`Gemini CLI Extensions burrow <extension ID>`. Note the ID from
+`gemini extensions list` before you uninstall, then remove the secret items
+with your OS keychain tool if your policy requires it.
+
+The download directory `~/Downloads/burrow-mcp` is not removed. Delete it if you
+no longer need the files.
+
+### Standalone install
+
+Preview the removal:
+
+```sh
+burrow-mcp uninstall --dry-run
+```
+
+Remove the config file and proxy credential:
+
+```sh
+burrow-mcp uninstall
+```
+
+This command does not remove the virtual environment, the wheel, or downloads.
+Remove the environment yourself when you no longer need it.
+
+macOS and Linux:
+
+```sh
+rm -rf ~/.venvs/burrow-mcp
+rm -rf ~/Downloads/burrow-mcp
+```
+
+Windows PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force "$env:USERPROFILE\.venvs\burrow-mcp"
+Remove-Item -Recurse -Force "$env:USERPROFILE\Downloads\burrow-mcp"
+```
 
 ## MCP client configuration
 
