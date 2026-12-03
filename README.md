@@ -126,19 +126,23 @@ then the fallback private file.
 
 ## Run
 
-Check the configuration and both API probes:
+Check the configuration, the installed Gemini extension and hooks, and both API
+probes:
 
 ```sh
 burrow-mcp doctor
 burrow-mcp doctor --json
 ```
 
-The doctor command redacts secrets and exits 0 only when both API probes return
-valid JSON.
+The doctor command redacts secrets. It exits 0 only when the Gemini checks pass
+and both API probes return valid JSON. The Gemini checks pass when Gemini is not
+configured; an installed extension with a stale version, missing asset, broken
+hook, or unreachable interpreter fails.
 
 Check the Gemini registration:
 
 ```sh
+gemini extensions validate ~/.gemini/extensions/burrow
 gemini mcp list
 gemini extensions list
 ```
@@ -356,5 +360,7 @@ SONAR_TOKEN=... sonar-scanner
 ```
 
 `.github/workflows/ci.yml` runs the suite on Ubuntu, Windows and macOS for
-Python 3.9 and 3.12. The Windows job includes a real DPAPI round-trip test. The
-workflow is ready for the repository once it is pushed to GitHub.
+Python 3.9 and 3.12. The Windows job includes a real DPAPI round-trip test. A
+separate Gemini CLI job installs the wheel and Gemini CLI on each OS, validates
+the extension, runs the SessionStart hook through a real Gemini session, and
+asserts the doctor's Gemini checks.

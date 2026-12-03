@@ -8,7 +8,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from .errors import SettingsError
 
@@ -28,7 +28,7 @@ def server_entry() -> Dict[str, Any]:
     }
 
 
-def _read(path: Path) -> Dict[str, Any]:
+def read_settings(path: Path) -> Dict[str, Any]:
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -85,8 +85,9 @@ def _write(path: Path, data: Dict[str, Any]) -> None:
         raise SettingsError("Cannot write Gemini settings file {0}".format(path)) from exc
 
 
-def extension_dir() -> Path:
-    return default_settings_file().parent / "extensions" / SERVER_NAME
+def extension_dir(settings_path: Optional[Path] = None) -> Path:
+    parent = (settings_path or default_settings_file()).parent
+    return parent / "extensions" / SERVER_NAME
 
 
 def assets_dir() -> Path:
@@ -109,6 +110,18 @@ def _enable_extension(settings_path: Path) -> None:
             continue
 
 
+def hook_shell_argv(command: str) -> List[str]:
+    if os.name == "nt":
+        comspec = os.environ.get("ComSpec", "")
+        if comspec.lower().endswith(("powershell.exe", "pwsh.exe")):
+            executable = comspec
+        else:
+            executable = shutil.which("pwsh") or "powershell.exe"
+        suffix = "; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+        return [executable, "-NoProfile", "-NonInteractive", "-Command", command + suffix]
+    return ["bash", "-c", command]
+
+
 def _hook_command(python: str, action: str) -> str:
     command = '"{0}" -m burrow_mcp.hooks {1}'.format(python, action)
     if os.name == "nt":
@@ -123,7 +136,7 @@ def install_extension(settings_path: Path, python: str, version: str) -> Path:
     source = assets_dir()
     if not source.is_dir():
         raise SettingsError("Burrow extension assets are missing from the package")
-    directory = settings_path.parent / "extensions" / SERVER_NAME
+    directory = extension_dir(settings_path)
     try:
         _remove_directory(directory)
         directory.parent.mkdir(parents=True, exist_ok=True)
@@ -136,13 +149,6 @@ def install_extension(settings_path: Path, python: str, version: str) -> Path:
         "version": version,
         "description": "Read-only Burrow, YARN, and Spark diagnostics.",
         "contextFileName": "GEMINI.md",
-        "mcpServers": {
-            SERVER_NAME: {
-                "command": python,
-                "args": ["-m", "burrow_mcp", "serve"],
-                "timeout": 60000,
-            }
-        },
     }
     _write(directory / "gemini-extension.json", manifest)
 
@@ -181,7 +187,7 @@ def install_extension(settings_path: Path, python: str, version: str) -> Path:
 
 
 def _remove_key(path: Path, key: str) -> bool:
-    data = _read(path)
+    data = read_settings(path)
     if key not in data:
         return False
     del data[key]
@@ -214,7 +220,7 @@ def remove_extension() -> List[str]:
 
 
 def add_server(path: Path) -> str:
-    data = _read(path)
+    data = read_settings(path)
     servers = _servers(data, path)
     existed = SERVER_NAME in servers
     servers[SERVER_NAME] = server_entry()
@@ -224,7 +230,7 @@ def add_server(path: Path) -> str:
 
 
 def remove_server(path: Path) -> str:
-    data = _read(path)
+    data = read_settings(path)
     servers = _servers(data, path)
     if SERVER_NAME not in servers:
         return "absent"
