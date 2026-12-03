@@ -296,6 +296,13 @@ class GeminiDoctorTests(unittest.TestCase):
         duplicate = _extension_check(installed, "0.0.1")
         self.assertIn("duplicates", duplicate["detail"])
 
+        manifest.pop("mcpServers")
+        manifest["version"] = __version__
+        del manifest["name"]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        missing_name = _extension_check(installed, __version__)
+        self.assertIn("extension name None does not match burrow", missing_name["detail"])
+
         (installed / "GEMINI.md").unlink()
         missing_asset = _extension_check(installed, "0.0.1")
         self.assertIn("GEMINI.md", missing_asset["missing_assets"])
@@ -390,7 +397,7 @@ def mcp_stdout(
     tools=None, server_name: str = "burrow-mcp", server_version: str = __version__
 ) -> str:
     if tools is None:
-        tools = [tool.name for tool in build_tool_registry(None).list()]
+        tools = [tool.mcp_definition() for tool in build_tool_registry(None).list()]
     responses = [
         {
             "jsonrpc": "2.0",
@@ -403,7 +410,7 @@ def mcp_stdout(
         {
             "jsonrpc": "2.0",
             "id": 2,
-            "result": {"tools": [{"name": name} for name in tools]},
+            "result": {"tools": tools},
         },
     ]
     return "\n[]\nnot json\n\n" + "".join(json.dumps(response) + "\n" for response in responses)
@@ -450,7 +457,10 @@ class McpServerCheckTests(unittest.TestCase):
                 + "\n",
                 "tools/list response is missing or invalid",
             ),
-            (mcp_stdout(tools=["burrow_health"]), "tool list mismatch"),
+            (
+                mcp_stdout(tools=[build_tool_registry(None).list()[0].mcp_definition()]),
+                "tool list mismatch",
+            ),
         ]
         for stdout, detail in cases:
             with (
@@ -463,6 +473,22 @@ class McpServerCheckTests(unittest.TestCase):
                 result = _server_check(self.server)
             self.assertFalse(result["ok"])
             self.assertIn(detail, result["detail"])
+
+    def test_rejects_a_tool_definition_mismatch(self) -> None:
+        definitions = [tool.mcp_definition() for tool in build_tool_registry(None).list()]
+        for definition in definitions:
+            if definition["name"] == "burrow_list_apps":
+                definition["inputSchema"] = {"type": "object", "properties": {}}
+                break
+        with patch(
+            "burrow_mcp.doctor.subprocess.run",
+            return_value=SimpleNamespace(
+                returncode=0, stdout=mcp_stdout(tools=definitions), stderr=""
+            ),
+        ):
+            result = _server_check(self.server)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["detail"], "tool definition mismatch: burrow_list_apps")
 
 
 if __name__ == "__main__":

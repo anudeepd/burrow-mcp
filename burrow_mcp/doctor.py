@@ -181,7 +181,7 @@ def _server_check(server: Any) -> Dict[str, Any]:
     if args != ["-m", "burrow_mcp", "serve"]:
         result["detail"] = "mcpServers.burrow.args must be -m burrow_mcp serve"
         return result
-    expected = {tool.name for tool in build_tool_registry(None).list()}
+    expected = {tool.name: tool.mcp_definition() for tool in build_tool_registry(None).list()}
     try:
         completed = subprocess.run(
             [command, "-m", "burrow_mcp", "serve"],
@@ -214,15 +214,28 @@ def _server_check(server: Any) -> Dict[str, Any]:
     if not isinstance(listed, dict) or not isinstance(listed.get("tools"), list):
         result["detail"] = "MCP tools/list response is missing or invalid"
         return result
-    names = {item.get("name") for item in listed["tools"] if isinstance(item, dict)}
-    if names != expected:
-        result["detail"] = "tool list mismatch; missing: {0}; extra: {1}".format(
-            sorted(expected - names), sorted(names - expected)
-        )
+    actual = {
+        item.get("name"): item
+        for item in listed["tools"]
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected))
+    if missing or extra:
+        result["detail"] = "tool list mismatch; missing: {0}; extra: {1}".format(missing, extra)
+        return result
+    mismatched = sorted(
+        name
+        for name, definition in expected.items()
+        if actual[name].get("inputSchema") != definition["inputSchema"]
+        or actual[name].get("description") != definition["description"]
+    )
+    if mismatched:
+        result["detail"] = "tool definition mismatch: {0}".format(", ".join(mismatched))
         return result
     result["protocol"] = initialized.get("protocolVersion")
     result["version"] = server_version
-    result["tools"] = len(names)
+    result["tools"] = len(actual)
     result["ok"] = True
     return result
 
@@ -253,9 +266,14 @@ def _extension_check(directory: Path, version: str) -> Dict[str, Any]:
         manifest = None
         problems.append("cannot read gemini-extension.json: {0}".format(exc))
     if isinstance(manifest, dict):
+        installed_name = manifest.get("name")
         installed_version = manifest.get("version")
         result["version"] = installed_version
         result["expected_version"] = version
+        if installed_name != SERVER_NAME:
+            problems.append(
+                "extension name {0} does not match {1}".format(installed_name, SERVER_NAME)
+            )
         if installed_version != version:
             problems.append(
                 "installed version {0} does not match {1}; run burrow-mcp setup".format(

@@ -140,6 +140,13 @@ jobs:
           gemini extensions validate "$EXTENSION"
           gemini extensions list -o json > extensions.json 2>&1
           python -c "import json; text = open('extensions.json').read(); names = [e['name'] for e in json.loads(text[text.find('['):text.rfind(']') + 1])]; assert 'burrow' in names, names"
+      - name: Verify Gemini loads the MCP server
+        shell: bash
+        run: |
+          cd /tmp/burrow-e2e
+          GEMINI_CLI_TRUST_WORKSPACE=true gemini mcp list > mcp-servers.log 2>&1
+          grep -q "burrow:.*(stdio)" mcp-servers.log
+          ! grep -q "burrow:.*Disabled" mcp-servers.log
       - name: Run the SessionStart hook through Gemini CLI
         shell: bash
         run: |
@@ -152,6 +159,23 @@ jobs:
           ! grep -q "ParserError" gemini-session.log
           ! grep -qE "Hook execution (failed|error)" gemini-session.log
           ! grep -q "already registered. Overwriting" gemini-session.log
+      - name: Run the BeforeTool hook through Gemini CLI
+        shell: bash
+        run: |
+          cd /tmp/burrow-e2e
+          cat > fake-tool-call.jsonl <<'EOF'
+          {"method":"generateContent","response":{"candidates":[{"content":{"role":"model","parts":[{"text":"{}"}]},"finishReason":"STOP","index":0}]}}
+          {"method":"generateContentStream","response":[{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"mcp_burrow_burrow_health","args":{}}}]},"finishReason":"STOP","index":0}]}]}
+          {"method":"generateContentStream","response":[{"candidates":[{"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP","index":0}]}]}
+          {"method":"generateContent","response":{"candidates":[{"content":{"role":"model","parts":[{"text":"{}"}]},"finishReason":"STOP","index":0}]}}
+          EOF
+          set +e
+          GEMINI_CLI_TRUST_WORKSPACE=true gemini -p "call burrow health" --skip-trust --debug --output-format json --fake-responses fake-tool-call.jsonl --fake-responses-non-strict --approval-mode yolo > gemini-before-tool.log 2>&1
+          set -e
+          grep -q "Hook execution for BeforeTool: 1 hooks executed successfully" gemini-before-tool.log
+          grep -q "mcp_burrow_burrow_health" gemini-before-tool.log
+          ! grep -q "ParserError" gemini-before-tool.log
+          ! grep -qE "Hook execution (failed|error)" gemini-before-tool.log
       - name: Assert doctor's Gemini checks
         shell: bash
         run: |

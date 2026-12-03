@@ -136,8 +136,9 @@ burrow-mcp doctor --json
 
 The doctor command redacts secrets. It exits 0 only when the Gemini checks pass
 and both API probes return valid JSON. The Gemini checks pass when Gemini is not
-configured; an installed extension with a stale version, missing asset, broken
-hook, or unreachable interpreter fails.
+configured; an installed extension with a missing name, stale version, missing
+asset, broken hook, or unreachable interpreter fails. Doctor also compares every
+tool definition with the running server, not only the tool names.
 
 Check the Gemini registration:
 
@@ -362,5 +363,5 @@ SONAR_TOKEN=... sonar-scanner
 `.github/workflows/ci.yml` runs the suite on Ubuntu, Windows and macOS for
 Python 3.9 and 3.12. The Windows job includes a real DPAPI round-trip test. A
 separate Gemini CLI job installs the wheel and Gemini CLI on each OS, validates
-the extension, runs the SessionStart hook through a real Gemini session, and
-asserts the doctor's Gemini checks.
+the extension, confirms Gemini lists the MCP server, runs both hooks through
+real Gemini sessions, and asserts the doctor's Gemini checks.
