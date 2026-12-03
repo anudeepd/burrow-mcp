@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -392,6 +394,45 @@ class GeminiTests(unittest.TestCase):
             enablement.write_text("{", encoding="utf-8")
             with patch("burrow_mcp.gemini.default_settings_file", return_value=settings):
                 self.assertEqual(gemini.remove_extension(), [])
+
+
+class GeminiHookExecutionTests(unittest.TestCase):
+    def test_installed_hooks_run_under_the_gemini_shell(self) -> None:
+        # Gemini CLI runs command hooks through PowerShell on Windows and bash
+        # elsewhere. Execute the installed command the way it does, including
+        # the PowerShell exit-code suffix, so a hook that only parses on paper
+        # fails this test.
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / ".gemini" / "settings.json"
+            with patch("burrow_mcp.gemini.default_settings_file", return_value=settings):
+                installed = gemini.install_extension(settings, sys.executable, "9.9.9")
+            hooks = json.loads((installed / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+            for event in ("SessionStart", "BeforeTool"):
+                command = hooks["hooks"][event][0]["hooks"][0]["command"]
+                if sys.platform == "win32":
+                    comspec = os.environ.get("ComSpec", "")
+                    executable = (
+                        comspec
+                        if comspec.lower().endswith(("powershell.exe", "pwsh.exe"))
+                        else shutil.which("pwsh") or "powershell.exe"
+                    )
+                    argv = [
+                        executable,
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        command + "; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+                    ]
+                else:
+                    argv = ["bash", "-c", command]
+                completed = subprocess.run(
+                    argv,
+                    input=json.dumps({"tool_name": "mcp_burrow_burrow_health"}),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertIsInstance(json.loads(completed.stdout), dict)
 
 
 if __name__ == "__main__":
