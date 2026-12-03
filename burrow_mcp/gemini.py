@@ -109,6 +109,16 @@ def _enable_extension(settings_path: Path) -> None:
             continue
 
 
+def _hook_command(python: str, action: str) -> str:
+    command = '"{0}" -m burrow_mcp.hooks {1}'.format(python, action)
+    if os.name == "nt":
+        # Gemini CLI runs command hooks through PowerShell on Windows. Without
+        # the call operator, PowerShell parses a quoted path in command position
+        # as a string expression and the hook fails with a ParserError.
+        return "& " + command
+    return command
+
+
 def install_extension(settings_path: Path, python: str, version: str) -> Path:
     source = assets_dir()
     if not source.is_dir():
@@ -144,7 +154,7 @@ def install_extension(settings_path: Path, python: str, version: str) -> Path:
                         {
                             "name": "burrow-setup-check",
                             "type": "command",
-                            "command": '"{0}" -m burrow_mcp.hooks session-start'.format(python),
+                            "command": _hook_command(python, "session-start"),
                             "timeout": 15000,
                         }
                     ]
@@ -157,7 +167,7 @@ def install_extension(settings_path: Path, python: str, version: str) -> Path:
                         {
                             "name": "burrow-config-guard",
                             "type": "command",
-                            "command": '"{0}" -m burrow_mcp.hooks before-tool'.format(python),
+                            "command": _hook_command(python, "before-tool"),
                             "timeout": 15000,
                         }
                     ],
