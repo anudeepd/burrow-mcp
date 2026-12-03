@@ -36,7 +36,9 @@ def session_start(config_path: Optional[Path] = None) -> int:
     return 0
 
 
-def before_tool(config_path: Optional[Path] = None) -> int:
+# Gemini command hooks signal success with exit code 0. The JSON payload
+# carries the deny decision, so every path returns 0.
+def before_tool(config_path: Optional[Path] = None) -> int:  # NOSONAR
     try:
         message = json.load(sys.stdin)
     except ValueError:
