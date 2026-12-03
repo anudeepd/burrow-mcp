@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -324,11 +323,12 @@ class GeminiTests(unittest.TestCase):
             self.assertEqual(manifest["name"], "burrow")
             self.assertEqual(manifest["version"], "9.9.9")
             self.assertEqual(
-                manifest["mcpServers"]["burrow"],
+                manifest,
                 {
-                    "command": "/venv/bin/python",
-                    "args": ["-m", "burrow_mcp", "serve"],
-                    "timeout": 60000,
+                    "name": "burrow",
+                    "version": "9.9.9",
+                    "description": "Read-only Burrow, YARN, and Spark diagnostics.",
+                    "contextFileName": "GEMINI.md",
                 },
             )
             self.assertTrue((installed / "GEMINI.md").is_file())
@@ -409,30 +409,65 @@ class GeminiHookExecutionTests(unittest.TestCase):
             hooks = json.loads((installed / "hooks" / "hooks.json").read_text(encoding="utf-8"))
             for event in ("SessionStart", "BeforeTool"):
                 command = hooks["hooks"][event][0]["hooks"][0]["command"]
-                if sys.platform == "win32":
-                    comspec = os.environ.get("ComSpec", "")
-                    executable = (
-                        comspec
-                        if comspec.lower().endswith(("powershell.exe", "pwsh.exe"))
-                        else shutil.which("pwsh") or "powershell.exe"
-                    )
-                    argv = [
-                        executable,
-                        "-NoProfile",
-                        "-NonInteractive",
-                        "-Command",
-                        command + "; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
-                    ]
-                else:
-                    argv = ["bash", "-c", command]
                 completed = subprocess.run(
-                    argv,
+                    gemini.hook_shell_argv(command),
                     input=json.dumps({"tool_name": "mcp_burrow_burrow_health"}),
                     capture_output=True,
                     text=True,
                 )
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 self.assertIsInstance(json.loads(completed.stdout), dict)
+
+
+class HookCommandTests(unittest.TestCase):
+    def test_posix_command_calls_the_interpreter_directly(self) -> None:
+        with patch("burrow_mcp.gemini.os.name", "posix"):
+            self.assertEqual(
+                gemini._hook_command("/venv/bin/python", "session-start"),
+                '"/venv/bin/python" -m burrow_mcp.hooks session-start',
+            )
+            self.assertEqual(gemini.hook_shell_argv("echo hi"), ["bash", "-c", "echo hi"])
+
+    def test_windows_command_uses_the_call_operator(self) -> None:
+        with patch("burrow_mcp.gemini.os.name", "nt"):
+            self.assertEqual(
+                gemini._hook_command("C:\\venv\\python.exe", "before-tool"),
+                '& "C:\\venv\\python.exe" -m burrow_mcp.hooks before-tool',
+            )
+
+    def test_windows_shell_prefers_powershell_from_comspec(self) -> None:
+        with (
+            patch("burrow_mcp.gemini.os.name", "nt"),
+            patch.dict(
+                os.environ,
+                {"ComSpec": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"},
+            ),
+        ):
+            argv = gemini.hook_shell_argv("cmd")
+        self.assertEqual(
+            argv[:4],
+            [
+                "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+            ],
+        )
+        self.assertEqual(argv[4], "cmd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }")
+
+    def test_windows_shell_falls_back_to_pwsh_then_windows_powershell(self) -> None:
+        with (
+            patch("burrow_mcp.gemini.os.name", "nt"),
+            patch.dict(os.environ, {"ComSpec": "C:\\Windows\\System32\\cmd.exe"}),
+            patch("burrow_mcp.gemini.shutil.which", return_value="C:\\pwsh.exe"),
+        ):
+            self.assertEqual(gemini.hook_shell_argv("cmd")[0], "C:\\pwsh.exe")
+        with (
+            patch("burrow_mcp.gemini.os.name", "nt"),
+            patch.dict(os.environ, {"ComSpec": "C:\\Windows\\System32\\cmd.exe"}),
+            patch("burrow_mcp.gemini.shutil.which", return_value=None),
+        ):
+            self.assertEqual(gemini.hook_shell_argv("cmd")[0], "powershell.exe")
 
 
 if __name__ == "__main__":

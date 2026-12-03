@@ -81,7 +81,7 @@ class SetupTests(unittest.TestCase):
             self.assertTrue((extension / "commands" / "burrow" / "doctor.toml").is_file())
             self.assertTrue((extension / "GEMINI.md").is_file())
             manifest = json.loads((extension / "gemini-extension.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["mcpServers"]["burrow"]["command"], sys.executable)
+            self.assertNotIn("mcpServers", manifest)
 
     def test_setup_preserves_other_gemini_settings(self) -> None:
         self.gemini_path.parent.mkdir(parents=True)

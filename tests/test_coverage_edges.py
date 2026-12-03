@@ -4,8 +4,10 @@ import importlib
 import io
 import json
 import runpy
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -167,12 +169,18 @@ class DoctorEdgeTests(unittest.TestCase):
             proxy_auth="basic",
             authorization="Bearer auth-secret",
         )
-        with (
-            patch("burrow_mcp.doctor.CredentialResolver", return_value=Resolver()),
-            patch("burrow_mcp.doctor.curl_version", side_effect=TransportError("no curl")),
-            patch("burrow_mcp.doctor._proxy_reachable", return_value={"configured": True}),
-        ):
-            report = build_doctor_report(settings, Client(), curl_path="/fake/curl")
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch("burrow_mcp.doctor.CredentialResolver", return_value=Resolver()),
+                patch("burrow_mcp.doctor.curl_version", side_effect=TransportError("no curl")),
+                patch("burrow_mcp.doctor._proxy_reachable", return_value={"configured": True}),
+            ):
+                report = build_doctor_report(
+                    settings,
+                    Client(),
+                    curl_path="/fake/curl",
+                    gemini_settings=Path(directory) / "settings.json",
+                )
         self.assertFalse(report["curl"]["ok"])
         self.assertEqual(report["config"]["proxy_password_error"], "credential secret")
         self.assertEqual(report["config"]["authorization"], "set")
@@ -185,12 +193,20 @@ class DoctorEdgeTests(unittest.TestCase):
             def list_apps(self, **kwargs):
                 return {}
 
-        with (
-            patch("burrow_mcp.doctor.find_curl", return_value="/found/curl"),
-            patch("burrow_mcp.doctor.curl_version", return_value="curl 8"),
-            patch("burrow_mcp.doctor._proxy_reachable", return_value={"configured": False}),
-        ):
-            report = build_doctor_report(self._settings(), Client())
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch("burrow_mcp.doctor.find_curl", return_value="/found/curl"),
+                patch("burrow_mcp.doctor.curl_version", return_value="curl 8"),
+                patch(
+                    "burrow_mcp.doctor._proxy_reachable",
+                    return_value={"configured": False},
+                ),
+            ):
+                report = build_doctor_report(
+                    self._settings(),
+                    Client(),
+                    gemini_settings=Path(directory) / "settings.json",
+                )
         self.assertEqual(report["curl"]["path"], "/found/curl")
         self.assertTrue(report["curl"]["ok"])
 
@@ -204,6 +220,14 @@ class DoctorEdgeTests(unittest.TestCase):
                 "reachable": False,
                 "error": "down",
             },
+            "gemini": {
+                "settings_file": "/home/user/.gemini/settings.json",
+                "configured": True,
+                "ok": False,
+                "server": {"ok": False, "detail": "server detail"},
+                "extension": {"ok": False, "detail": "extension detail"},
+                "hooks": [{"event": "SessionStart", "ok": False, "detail": "hook detail"}],
+            },
             "probes": [{"label": "one", "ok": False, "detail": "failed"}],
             "ok": False,
         }
@@ -214,12 +238,23 @@ class DoctorEdgeTests(unittest.TestCase):
         self.assertIn("error: missing", text)
         self.assertIn("reachable: no", text)
         self.assertIn("failed", text)
+        self.assertIn("server detail", text)
+        self.assertIn("extension detail", text)
+        self.assertIn("hook detail", text)
         self.assertIn("result: failed", text)
 
         report = {
             "config": {"base_url": "https://burrow"},
             "curl": {"path": "/curl", "ok": True, "version": "curl 8"},
             "proxy": {"configured": False},
+            "gemini": {
+                "settings_file": "/home/user/.gemini/settings.json",
+                "configured": False,
+                "ok": True,
+                "server": {"ok": True, "detail": "not configured"},
+                "extension": {"installed": False, "ok": True, "detail": "not installed"},
+                "hooks": [],
+            },
             "probes": [{"label": "one", "ok": True}],
             "ok": True,
         }
@@ -235,6 +270,14 @@ class DoctorEdgeTests(unittest.TestCase):
             "config": {"base_url": "https://burrow"},
             "curl": {"path": "/curl", "ok": True, "version": "curl 8"},
             "proxy": {"configured": True, "address": "proxy:80", "reachable": True},
+            "gemini": {
+                "settings_file": "/home/user/.gemini/settings.json",
+                "configured": False,
+                "ok": True,
+                "server": {"ok": True, "detail": "not configured"},
+                "extension": {"installed": False, "ok": True, "detail": "not installed"},
+                "hooks": [],
+            },
             "probes": [{"label": "one", "ok": True}],
             "ok": True,
         }
