@@ -32,7 +32,7 @@ from burrow_mcp.doctor import (
     print_doctor_human,
 )
 from burrow_mcp.errors import HttpError
-from burrow_mcp.settings import Settings
+from burrow_mcp.settings import Settings, default_config_file
 from burrow_mcp.tools import build_tool_registry
 
 
@@ -206,7 +206,16 @@ class GeminiDoctorTests(unittest.TestCase):
                 self.assertIn(detail, result["detail"])
 
     def test_server_check_reports_process_failures(self) -> None:
-        server = {"command": sys.executable, "args": ["-m", "burrow_mcp", "serve"]}
+        server = {
+            "command": sys.executable,
+            "args": [
+                "-m",
+                "burrow_mcp",
+                "serve",
+                "--config",
+                str(default_config_file()),
+            ],
+        }
         with patch("burrow_mcp.doctor.subprocess.run", side_effect=OSError("missing")):
             result = _server_check(server)
         self.assertIn("missing", result["detail"])
@@ -595,6 +604,10 @@ class GeminiTrustAndEnablementTests(unittest.TestCase):
     def test_leading_trailing_slash(self) -> None:
         self.assertEqual(_leading_trailing_slash("relative"), "/relative/")
         self.assertEqual(_leading_trailing_slash("/absolute/"), "/absolute/")
+        self.assertEqual(
+            _leading_trailing_slash("C:\\Users\\Alice\\Project"),
+            "/C:/Users/Alice/Project/",
+        )
 
     def test_mcp_server_enablement(self) -> None:
         self.assertTrue(_mcp_server_enablement(self.settings)["enabled"])
@@ -768,7 +781,13 @@ class McpServerCheckTests(unittest.TestCase):
     def setUp(self) -> None:
         self.server = {
             "command": sys.executable,
-            "args": ["-m", "burrow_mcp", "serve"],
+            "args": [
+                "-m",
+                "burrow_mcp",
+                "serve",
+                "--config",
+                str(default_config_file()),
+            ],
         }
 
     def test_accepts_a_valid_handshake(self) -> None:

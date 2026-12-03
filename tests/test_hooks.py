@@ -4,6 +4,7 @@ import io
 import json
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from burrow_mcp import hooks
@@ -62,6 +63,24 @@ class HookTests(unittest.TestCase):
             (0, {}),
         )
         self.assertEqual(run_hook(lambda: hooks.main([])), (0, {}))
+
+    def test_main_passes_a_config_path(self) -> None:
+        output = io.StringIO()
+        with (
+            patch("burrow_mcp.hooks.Settings.load", return_value=object()) as load,
+            redirect_stdout(output),
+        ):
+            self.assertEqual(
+                hooks.main(["session-start", "--config", "/tmp/config.json"]),
+                0,
+            )
+        load.assert_called_once_with(config_path=Path("/tmp/config.json"))
+
+    def test_main_ignores_a_config_flag_without_a_value(self) -> None:
+        self.assertEqual(
+            run_hook(lambda: hooks.main(["session-start", "--config"])),
+            (0, {"suppressOutput": True}),
+        )
 
 
 if __name__ == "__main__":

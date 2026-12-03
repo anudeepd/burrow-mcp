@@ -7,6 +7,7 @@ import getpass
 import os
 import shlex
 import sys
+from pathlib import Path
 from typing import Optional, Sequence
 
 from . import __version__
@@ -324,7 +325,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version="burrow-mcp {0}".format(__version__))
     subparsers = parser.add_subparsers(dest="command")
 
-    subparsers.add_parser("serve", help="Run the local stdio MCP server.")
+    serve = subparsers.add_parser("serve", help="Run the local stdio MCP server.")
+    serve.add_argument("--config", default=None, help="Configuration file to load.")
 
     setup = subparsers.add_parser("setup", help="Save Burrow and proxy settings.")
     setup.add_argument("--base-url", default=None, help="Burrow base URL.")
@@ -421,6 +423,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if command == "uninstall":
         return _run_uninstall(args)
 
+    if command == "serve":
+        config = getattr(args, "config", None)
+        try:
+            settings = Settings.load(os.environ, Path(config) if config else None)
+        except SettingsError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            return 2
+        try:
+            return _run_serve(settings)
+        except BurrowMcpError as exc:
+            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
+            return 1
+
     try:
         settings = Settings.load(os.environ)
     except SettingsError as exc:
@@ -429,12 +444,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if command == "doctor":
         return _run_doctor(settings, bool(args.json))
-    if command == "serve":
-        try:
-            return _run_serve(settings)
-        except BurrowMcpError as exc:
-            print("burrow-mcp: {0}".format(exc), file=sys.stderr)
-            return 1
     parser.error("unknown command")
     return 2
 

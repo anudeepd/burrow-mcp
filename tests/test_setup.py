@@ -45,6 +45,7 @@ class SetupTests(unittest.TestCase):
             config_path = Path(directory) / "config.json"
             with (
                 patch("burrow_mcp.cli.default_config_file", return_value=config_path),
+                patch("burrow_mcp.gemini.default_config_file", return_value=config_path),
                 patch("burrow_mcp.cli.native_store", return_value=store),
                 patch(
                     "builtins.input",
@@ -73,7 +74,13 @@ class SetupTests(unittest.TestCase):
                 gemini["mcpServers"]["burrow"],
                 {
                     "command": sys.executable,
-                    "args": ["-m", "burrow_mcp", "serve"],
+                    "args": [
+                        "-m",
+                        "burrow_mcp",
+                        "serve",
+                        "--config",
+                        str(config_path),
+                    ],
                 },
             )
             extension = self.gemini_path.parent / "extensions" / "burrow"

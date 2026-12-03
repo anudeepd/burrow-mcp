@@ -29,7 +29,7 @@ from .gemini import (
 )
 from .sanitize import sanitize_text
 from .server import LATEST_PROTOCOL_VERSION
-from .settings import Settings, redact_url
+from .settings import Settings, default_config_file, redact_url
 from .tools import build_tool_registry
 from .transport import TransportError, curl_version, find_curl
 
@@ -188,13 +188,23 @@ def _server_check(server: Any) -> Dict[str, Any]:
     if not isinstance(command, str) or not command:
         result["detail"] = "mcpServers.burrow.command is missing"
         return result
-    if args != ["-m", "burrow_mcp", "serve"]:
-        result["detail"] = "mcpServers.burrow.args must be -m burrow_mcp serve"
+    expected_args = [
+        "-m",
+        "burrow_mcp",
+        "serve",
+        "--config",
+        str(default_config_file()),
+    ]
+    if args != expected_args:
+        result["detail"] = (
+            "mcpServers.burrow.args must run -m burrow_mcp serve --config {0}; "
+            "run burrow-mcp setup".format(default_config_file())
+        )
         return result
     expected = {tool.name: tool.mcp_definition() for tool in build_tool_registry(None).list()}
     try:
         completed = subprocess.run(
-            [command, "-m", "burrow_mcp", "serve"],
+            [command, *args],
             input=_mcp_handshake(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -493,6 +503,7 @@ def _extension_enabled_for_path(overrides: List[str], path: Path) -> bool:
         body = rule[1:] if disable else rule
         include_subdirs = body.endswith("*")
         base = body[:-1] if include_subdirs else body
+        base = _leading_trailing_slash(base)
         pattern = _glob_to_regex(base + ("*" if include_subdirs else ""))
         if pattern.match(current):
             enabled = not disable

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .errors import SettingsError
+from .settings import default_config_file
 
 SERVER_NAME = "burrow"
 SETTINGS_DIR = ".gemini"
@@ -24,7 +25,13 @@ def default_settings_file() -> Path:
 def server_entry() -> Dict[str, Any]:
     return {
         "command": sys.executable,
-        "args": ["-m", "burrow_mcp", "serve"],
+        "args": [
+            "-m",
+            "burrow_mcp",
+            "serve",
+            "--config",
+            str(default_config_file()),
+        ],
     }
 
 
@@ -142,7 +149,9 @@ def hook_shell_argv(command: str) -> List[str]:
 
 
 def _hook_command(python: str, action: str) -> str:
-    command = '"{0}" -m burrow_mcp.hooks {1}'.format(python, action)
+    command = '"{0}" -m burrow_mcp.hooks {1} --config "{2}"'.format(
+        python, action, default_config_file()
+    )
     if os.name == "nt":
         # Gemini CLI runs command hooks through PowerShell on Windows. Without
         # the call operator, PowerShell parses a quoted path in command position

@@ -30,13 +30,23 @@ class GeminiTests(unittest.TestCase):
             )
 
     def test_server_entry_uses_current_python(self) -> None:
-        self.assertEqual(
-            gemini.server_entry(),
-            {
-                "command": sys.executable,
-                "args": ["-m", "burrow_mcp", "serve"],
-            },
-        )
+        with patch(
+            "burrow_mcp.gemini.default_config_file",
+            return_value="/config/burrow.json",
+        ):
+            self.assertEqual(
+                gemini.server_entry(),
+                {
+                    "command": sys.executable,
+                    "args": [
+                        "-m",
+                        "burrow_mcp",
+                        "serve",
+                        "--config",
+                        "/config/burrow.json",
+                    ],
+                },
+            )
 
     def test_add_creates_file_and_preserves_settings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -111,7 +121,10 @@ class GeminiTests(unittest.TestCase):
     def test_add_skips_posix_chmod_on_windows(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
-            with patch("burrow_mcp.gemini.os.name", "nt"):
+            with (
+                patch("burrow_mcp.gemini.os.name", "nt"),
+                patch("burrow_mcp.gemini.default_config_file", return_value="/config.json"),
+            ):
                 self.assertEqual(gemini.add_server(path), "added")
             self.assertIn("burrow", json.loads(path.read_text(encoding="utf-8"))["mcpServers"])
 
@@ -428,18 +441,32 @@ class GeminiHookExecutionTests(unittest.TestCase):
 
 class HookCommandTests(unittest.TestCase):
     def test_posix_command_calls_the_interpreter_directly(self) -> None:
-        with patch("burrow_mcp.gemini.os.name", "posix"):
+        with (
+            patch("burrow_mcp.gemini.os.name", "posix"),
+            patch(
+                "burrow_mcp.gemini.default_config_file",
+                return_value="/config/burrow.json",
+            ),
+        ):
             self.assertEqual(
                 gemini._hook_command("/venv/bin/python", "session-start"),
-                '"/venv/bin/python" -m burrow_mcp.hooks session-start',
+                '"/venv/bin/python" -m burrow_mcp.hooks session-start '
+                '--config "/config/burrow.json"',
             )
             self.assertEqual(gemini.hook_shell_argv("echo hi"), ["bash", "-c", "echo hi"])
 
     def test_windows_command_uses_the_call_operator(self) -> None:
-        with patch("burrow_mcp.gemini.os.name", "nt"):
+        with (
+            patch("burrow_mcp.gemini.os.name", "nt"),
+            patch(
+                "burrow_mcp.gemini.default_config_file",
+                return_value="/config/burrow.json",
+            ),
+        ):
             self.assertEqual(
                 gemini._hook_command("C:\\venv\\python.exe", "before-tool"),
-                '& "C:\\venv\\python.exe" -m burrow_mcp.hooks before-tool',
+                '& "C:\\venv\\python.exe" -m burrow_mcp.hooks before-tool '
+                '--config "/config/burrow.json"',
             )
 
     def test_windows_shell_prefers_powershell_from_comspec(self) -> None:

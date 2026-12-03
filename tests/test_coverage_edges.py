@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import os
 import runpy
 import tempfile
 import unittest
@@ -400,6 +401,7 @@ class CliEdgeTests(unittest.TestCase):
             redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(cli.main(["doctor"]), 2)
+            self.assertEqual(cli.main(["serve", "--config", "/tmp/config.json"]), 2)
         with (
             patch(
                 "burrow_mcp.cli.Settings.load",
@@ -426,6 +428,18 @@ class CliEdgeTests(unittest.TestCase):
             self.assertEqual(cli.main(["credentials", "status", "proxy"]), 3)
         with patch("burrow_mcp.cli._run_credentials_clear", return_value=3):
             self.assertEqual(cli.main(["credentials", "clear", "proxy"]), 3)
+
+    def test_serve_uses_an_explicit_config(self) -> None:
+        with (
+            patch(
+                "burrow_mcp.cli.Settings.load",
+                return_value=Settings("https://burrow"),
+            ) as load,
+            patch("burrow_mcp.cli._run_serve", return_value=0),
+        ):
+            self.assertEqual(cli.main(["serve", "--config", "/tmp/config.json"]), 0)
+        self.assertEqual(load.call_args.args[0], os.environ)
+        self.assertEqual(load.call_args.args[1], Path("/tmp/config.json"))
 
     def test_parser_errors_and_main_guard(self) -> None:
         importlib.import_module("burrow_mcp.__main__")

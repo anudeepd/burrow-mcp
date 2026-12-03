@@ -268,6 +268,11 @@ def main() -> int:
         code, output = run(gemini_command(gemini, ["mcp", "list"]), workspace, env)
         require("burrow:" in output, "Gemini should list the burrow MCP server", output)
         require(
+            "Connected" in output,
+            "Gemini should connect to the server in a trusted folder",
+            output,
+        )
+        require(
             "Disabled" not in output,
             "Gemini should not disable the server in a trusted folder",
             output,
