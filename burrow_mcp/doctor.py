@@ -23,7 +23,9 @@ from .gemini import (
     read_settings,
 )
 from .sanitize import sanitize_text
+from .server import LATEST_PROTOCOL_VERSION
 from .settings import Settings, redact_url
+from .tools import build_tool_registry
 from .transport import TransportError, curl_version, find_curl
 
 HOOK_TIMEOUT = 15
@@ -132,6 +134,38 @@ def _event_command(hooks: Any, event: str, matcher: Optional[str] = None) -> Opt
     return command if isinstance(command, str) else None
 
 
+def _mcp_handshake() -> str:
+    messages = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": LATEST_PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "burrow-mcp-doctor", "version": __version__},
+            },
+        },
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+    ]
+    return "".join(json.dumps(message) + "\n" for message in messages)
+
+
+def _server_responses(output: str) -> Dict[Any, Dict[str, Any]]:
+    responses: Dict[Any, Dict[str, Any]] = {}
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(message, dict) and "id" in message:
+            responses[message["id"]] = message
+    return responses
+
+
 def _server_check(server: Any) -> Dict[str, Any]:
     result: Dict[str, Any] = {"ok": False, "configured": True}
     if not isinstance(server, dict):
@@ -147,10 +181,11 @@ def _server_check(server: Any) -> Dict[str, Any]:
     if args != ["-m", "burrow_mcp", "serve"]:
         result["detail"] = "mcpServers.burrow.args must be -m burrow_mcp serve"
         return result
+    expected = {tool.name for tool in build_tool_registry(None).list()}
     try:
         completed = subprocess.run(
-            [command, "-m", "burrow_mcp", "--version"],
-            stdin=subprocess.DEVNULL,
+            [command, "-m", "burrow_mcp", "serve"],
+            input=_mcp_handshake(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -163,6 +198,31 @@ def _server_check(server: Any) -> Dict[str, Any]:
         detail = (completed.stderr or completed.stdout).strip()
         result["detail"] = detail[:300] or "exit {0}".format(completed.returncode)
         return result
+    responses = _server_responses(completed.stdout)
+    initialized = responses.get(1, {}).get("result")
+    server_info = initialized.get("serverInfo") if isinstance(initialized, dict) else None
+    if not isinstance(server_info, dict) or server_info.get("name") != "burrow-mcp":
+        result["detail"] = "MCP initialize response is missing or invalid"
+        return result
+    server_version = server_info.get("version")
+    if server_version != __version__:
+        result["detail"] = "server version {0} does not match {1}; run burrow-mcp setup".format(
+            server_version, __version__
+        )
+        return result
+    listed = responses.get(2, {}).get("result")
+    if not isinstance(listed, dict) or not isinstance(listed.get("tools"), list):
+        result["detail"] = "MCP tools/list response is missing or invalid"
+        return result
+    names = {item.get("name") for item in listed["tools"] if isinstance(item, dict)}
+    if names != expected:
+        result["detail"] = "tool list mismatch; missing: {0}; extra: {1}".format(
+            sorted(expected - names), sorted(names - expected)
+        )
+        return result
+    result["protocol"] = initialized.get("protocolVersion")
+    result["version"] = server_version
+    result["tools"] = len(names)
     result["ok"] = True
     return result
 
@@ -399,7 +459,10 @@ def print_doctor_human(report: Dict[str, Any]) -> None:
         print("  not configured")
     else:
         server = gemini["server"]
-        print("  server: {0}".format("ok" if server["ok"] else "failed"))
+        state = "ok" if server["ok"] else "failed"
+        if server.get("tools") is not None:
+            state += " ({0} tools)".format(server["tools"])
+        print("  server: {0}".format(state))
         if server.get("detail"):
             print("    {0}".format(server["detail"]))
         extension = gemini["extension"]
