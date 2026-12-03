@@ -238,12 +238,15 @@ class GeminiTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            mcp_enablement = root / "extensions" / "mcp-server-enablement.json"
-            mcp_enablement.write_text(json.dumps({"burrow": {"enabled": True}}), encoding="utf-8")
+            mcp_enablement = root / "mcp-server-enablement.json"
+            mcp_enablement.write_text(json.dumps({"burrow": {"enabled": False}}), encoding="utf-8")
+            legacy = root / "extensions" / "mcp-server-enablement.json"
+            legacy.write_text(json.dumps({"burrow": {"enabled": False}}), encoding="utf-8")
             with patch("burrow_mcp.gemini.default_settings_file", return_value=settings):
                 removed = gemini.remove_extension()
             self.assertFalse(extension.exists())
             self.assertFalse(mcp_enablement.exists())
+            self.assertFalse(legacy.exists())
             self.assertEqual(
                 json.loads(enablement.read_text(encoding="utf-8")),
                 {"other": {"overrides": []}},
@@ -251,6 +254,7 @@ class GeminiTests(unittest.TestCase):
             self.assertIn(str(extension), removed)
             self.assertIn(str(enablement), removed)
             self.assertIn(str(mcp_enablement), removed)
+            self.assertIn(str(legacy), removed)
 
     def test_remove_extension_removes_a_symlink_without_the_target(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -314,8 +318,10 @@ class GeminiTests(unittest.TestCase):
                 json.dumps({"burrow": {"overrides": []}, "other": {"overrides": []}}),
                 encoding="utf-8",
             )
-            mcp_enablement = root / "extensions" / "mcp-server-enablement.json"
+            mcp_enablement = root / "mcp-server-enablement.json"
             mcp_enablement.write_text(json.dumps({"burrow": {"enabled": False}}), encoding="utf-8")
+            legacy = root / "extensions" / "mcp-server-enablement.json"
+            legacy.write_text(json.dumps({"burrow": {"enabled": False}}), encoding="utf-8")
             with patch("burrow_mcp.gemini.default_settings_file", return_value=settings):
                 installed = gemini.install_extension(settings, "/venv/bin/python", "9.9.9")
             self.assertEqual(installed, root / "extensions" / "burrow")
@@ -347,6 +353,7 @@ class GeminiTests(unittest.TestCase):
                 {"other": {"overrides": []}},
             )
             self.assertFalse(mcp_enablement.exists())
+            self.assertFalse(legacy.exists())
 
     def test_install_extension_replaces_an_existing_directory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -1,0 +1,40 @@
+name: Gemini CLI latest
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gemini-latest:
+    name: Gemini CLI / latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GEMINI_API_KEY: ci-invalid-key
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the wheel into a path with a space
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m venv "$RUNNER_TEMP/burrow e2e/venv"
+          PY="$RUNNER_TEMP/burrow e2e/venv/bin/python"
+          "$PY" -m pip install --force-reinstall --no-deps dist/burrow_mcp-*.whl
+      - name: Install the latest Gemini CLI
+        shell: bash
+        run: |
+          node --version
+          npm install --global @google/gemini-cli@latest
+          gemini --version
+      - name: Run the installed extension end to end
+        shell: bash
+        run: |
+          PY="$RUNNER_TEMP/burrow e2e/venv/bin/python"
+          "$PY" scripts/ci_gemini_e2e.py

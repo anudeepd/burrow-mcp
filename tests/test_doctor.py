@@ -15,11 +15,18 @@ from burrow_mcp import __version__, gemini
 from burrow_mcp.doctor import (
     _event_command,
     _extension_check,
+    _extension_enablement,
+    _folder_trust,
     _gemini_report,
     _hooks_check,
+    _is_subpath,
+    _leading_trailing_slash,
+    _mcp_server_enablement,
     _missing_assets,
+    _normalized_path,
     _run_json_hook,
     _server_check,
+    _trusted_level_for_path,
     build_doctor_report,
     doctor_json,
     print_doctor_human,
@@ -99,6 +106,10 @@ class GeminiDoctorTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.settings = self.root / "settings.json"
+        self.settings.write_text(
+            json.dumps({"security": {"folderTrust": {"enabled": False}}}),
+            encoding="utf-8",
+        )
 
     def _install(self, version: str = __version__) -> Path:
         gemini.add_server(self.settings)
@@ -347,6 +358,53 @@ class GeminiDoctorTests(unittest.TestCase):
         self.assertFalse(report["server"]["ok"])
         self.assertFalse(report["ok"])
 
+    def test_untrusted_folder_fails_the_report(self) -> None:
+        self.settings.write_text(
+            json.dumps({"security": {"folderTrust": {"enabled": True}}}),
+            encoding="utf-8",
+        )
+        self._install()
+        report = self._report()
+        self.assertFalse(report["ok"])
+        self.assertFalse(report["gemini"]["folder_trust"]["trusted"])
+        self.assertIn("--skip-trust", report["gemini"]["folder_trust"]["detail"])
+
+    def test_trusted_folder_passes_the_report(self) -> None:
+        self.settings.write_text(
+            json.dumps({"security": {"folderTrust": {"enabled": True}}}),
+            encoding="utf-8",
+        )
+        self._install()
+        (self.settings.parent / "trustedFolders.json").write_text(
+            json.dumps({str(Path.cwd().resolve()): "TRUST_FOLDER"}),
+            encoding="utf-8",
+        )
+        report = self._report()
+        self.assertTrue(report["ok"])
+        self.assertTrue(report["gemini"]["folder_trust"]["trusted"])
+
+    def test_disabled_server_fails_the_report(self) -> None:
+        self._install()
+        gemini.mcp_server_enablement_file(self.settings).write_text(
+            json.dumps({"burrow": {"enabled": False}}),
+            encoding="utf-8",
+        )
+        report = self._report()
+        self.assertFalse(report["ok"])
+        self.assertFalse(report["gemini"]["enablement"]["server"]["enabled"])
+
+    def test_disabled_extension_fails_the_report(self) -> None:
+        self._install()
+        path = gemini.extension_enablement_file(self.settings)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"burrow": {"overrides": ["!{0}*".format(Path.cwd().resolve())]}}),
+            encoding="utf-8",
+        )
+        report = self._report()
+        self.assertFalse(report["ok"])
+        self.assertFalse(report["gemini"]["enablement"]["extension"]["enabled"])
+
     def test_human_report_shows_gemini_details(self) -> None:
         report = {
             "config": {"base_url": "https://burrow"},
@@ -391,6 +449,296 @@ class GeminiDoctorTests(unittest.TestCase):
         self.assertIn("extension: ok", text)
         self.assertIn("hook BeforeTool: ok", text)
         self.assertIn("result: ok", text)
+
+
+class GeminiTrustAndEnablementTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.settings = self.root / "settings.json"
+        self.workspace = self.root / "workspace"
+        self.workspace.mkdir()
+        self.trust_file = self.root / "trustedFolders.json"
+        self.env = patch.dict(
+            os.environ,
+            {
+                "GEMINI_CLI_TRUST_WORKSPACE": "",
+                "GEMINI_RESTRICTED_MODE": "",
+                "GEMINI_CLI_TRUSTED_FOLDERS_PATH": "",
+            },
+            clear=False,
+        )
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.cwd = patch("burrow_mcp.doctor.Path.cwd", return_value=self.workspace)
+        self.cwd.start()
+        self.addCleanup(self.cwd.stop)
+
+    def _trust(self, settings=None):
+        return _folder_trust(self.settings, settings if settings is not None else {})
+
+    def test_untrusted_folder_fails_without_a_rule(self) -> None:
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertEqual(result["source"], "file")
+        self.assertIn("--skip-trust", result["detail"])
+
+    def test_trust_folder_and_parent_rules(self) -> None:
+        self.trust_file.write_text(
+            json.dumps({str(self.workspace.resolve()): "TRUST_FOLDER"}),
+            encoding="utf-8",
+        )
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertTrue(result["trusted"])
+        self.trust_file.write_text(
+            json.dumps({str(self.workspace / "child"): "TRUST_PARENT"}),
+            encoding="utf-8",
+        )
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertTrue(result["trusted"])
+
+    def test_do_not_trust_wins_on_the_longest_path(self) -> None:
+        self.trust_file.write_text(
+            json.dumps(
+                {
+                    str(self.root): "TRUST_FOLDER",
+                    str(self.workspace): "DO_NOT_TRUST",
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+
+    def test_environment_overrides(self) -> None:
+        with patch.dict(os.environ, {"GEMINI_CLI_TRUST_WORKSPACE": "true"}):
+            result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertTrue(result["trusted"])
+        self.assertEqual(result["source"], "env")
+        with patch.dict(os.environ, {"GEMINI_CLI_TRUST_WORKSPACE": "false"}):
+            result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertEqual(result["source"], "env")
+        with patch.dict(os.environ, {"GEMINI_RESTRICTED_MODE": "true"}):
+            result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertEqual(result["source"], "env")
+
+    def test_folder_trust_disabled(self) -> None:
+        result = self._trust({"security": {"folderTrust": {"enabled": False}}})
+        self.assertTrue(result["trusted"])
+        self.assertFalse(result["enabled"])
+
+    def test_invalid_trust_file_and_level(self) -> None:
+        self.trust_file.write_text("{", encoding="utf-8")
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertIn("not valid JSON", result["detail"])
+        self.trust_file.write_text(
+            json.dumps({str(self.workspace): "OTHER"}),
+            encoding="utf-8",
+        )
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertIn("invalid entries", result["detail"])
+
+    def test_custom_trust_file_path(self) -> None:
+        custom = self.root / "custom-trust.json"
+        custom.write_text(
+            json.dumps({str(self.workspace.resolve()): "TRUST_FOLDER"}),
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"GEMINI_CLI_TRUSTED_FOLDERS_PATH": str(custom)}):
+            result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertTrue(result["trusted"])
+        self.assertEqual(result["file"], str(custom))
+
+    def test_is_subpath_catches_mixed_paths(self) -> None:
+        self.assertFalse(_is_subpath("/tmp/a", "relative"))
+
+    def test_normalized_path_matches_gemini_case_folding(self) -> None:
+        original = os.path.normcase(str(Path.cwd().resolve()))
+        with patch("burrow_mcp.doctor.sys.platform", "darwin"):
+            self.assertEqual(_normalized_path(Path.cwd()), original.lower())
+        with patch("burrow_mcp.doctor.sys.platform", "linux"):
+            self.assertEqual(_normalized_path(Path.cwd()), original)
+
+    def test_trusted_level_skips_invalid_and_unmatched_rules(self) -> None:
+        rules = {
+            "bad": "OTHER",
+            str(self.workspace / "other"): "TRUST_FOLDER",
+        }
+        self.assertIsNone(_trusted_level_for_path(rules, self.workspace))
+
+    def test_trust_file_rule_does_not_match(self) -> None:
+        self.trust_file.write_text(
+            json.dumps({str(self.root / "elsewhere"): "TRUST_FOLDER"}),
+            encoding="utf-8",
+        )
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertIn("--skip-trust", result["detail"])
+
+    def test_unreadable_trust_file(self) -> None:
+        with patch("burrow_mcp.doctor.Path.read_text", side_effect=OSError("bad")):
+            result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertIn("cannot read trustedFolders.json", result["detail"])
+
+    def test_trust_file_is_not_an_object(self) -> None:
+        self.trust_file.write_text("[]", encoding="utf-8")
+        result = self._trust({"security": {"folderTrust": {"enabled": True}}})
+        self.assertFalse(result["trusted"])
+        self.assertIn("must contain a JSON object", result["detail"])
+
+    def test_leading_trailing_slash(self) -> None:
+        self.assertEqual(_leading_trailing_slash("relative"), "/relative/")
+        self.assertEqual(_leading_trailing_slash("/absolute/"), "/absolute/")
+
+    def test_mcp_server_enablement(self) -> None:
+        self.assertTrue(_mcp_server_enablement(self.settings)["enabled"])
+        path = gemini.mcp_server_enablement_file(self.settings)
+        path.write_text(json.dumps({"burrow": {"enabled": False}}), encoding="utf-8")
+        result = _mcp_server_enablement(self.settings)
+        self.assertFalse(result["enabled"])
+        self.assertIn("gemini mcp enable burrow", result["detail"])
+        path.write_text(json.dumps({"burrow": {"enabled": True}}), encoding="utf-8")
+        self.assertTrue(_mcp_server_enablement(self.settings)["enabled"])
+        path.write_text("{", encoding="utf-8")
+        self.assertFalse(_mcp_server_enablement(self.settings)["enabled"])
+
+    def test_mcp_enablement_unreadable_and_not_object(self) -> None:
+        with patch("burrow_mcp.doctor.Path.read_text", side_effect=OSError("bad")):
+            result = _mcp_server_enablement(self.settings)
+        self.assertFalse(result["enabled"])
+        self.assertIn("cannot read mcp-server-enablement.json", result["detail"])
+        path = gemini.mcp_server_enablement_file(self.settings)
+        path.write_text("[]", encoding="utf-8")
+        result = _mcp_server_enablement(self.settings)
+        self.assertFalse(result["enabled"])
+        self.assertIn("must contain a JSON object", result["detail"])
+
+    def test_legacy_mcp_enablement_path_is_ignored(self) -> None:
+        path = self.root / "extensions" / "mcp-server-enablement.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"burrow": {"enabled": False}}), encoding="utf-8")
+        self.assertTrue(_mcp_server_enablement(self.settings)["enabled"])
+
+    def test_extension_enablement(self) -> None:
+        self.assertTrue(_extension_enablement(self.settings)["enabled"])
+        path = gemini.extension_enablement_file(self.settings)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        workspace = str(self.workspace.resolve())
+        path.write_text(
+            json.dumps({"burrow": {"overrides": ["!{0}*".format(workspace)]}}),
+            encoding="utf-8",
+        )
+        result = _extension_enablement(self.settings)
+        self.assertFalse(result["enabled"])
+        self.assertIn("gemini extensions enable burrow", result["detail"])
+        path.write_text(
+            json.dumps({"burrow": {"overrides": ["{0}*".format(workspace)]}}),
+            encoding="utf-8",
+        )
+        self.assertTrue(_extension_enablement(self.settings)["enabled"])
+
+    def test_extension_disable_rule_for_another_path_is_ignored(self) -> None:
+        path = gemini.extension_enablement_file(self.settings)
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            json.dumps({"burrow": {"overrides": ["!{0}*".format(self.root / "other")]}}),
+            encoding="utf-8",
+        )
+        self.assertTrue(_extension_enablement(self.settings)["enabled"])
+
+    def test_extension_enablement_unreadable_and_missing_entry(self) -> None:
+        with patch("burrow_mcp.doctor.Path.read_text", side_effect=OSError("bad")):
+            result = _extension_enablement(self.settings)
+        self.assertFalse(result["enabled"])
+        self.assertIn("cannot read extension-enablement.json", result["detail"])
+        path = gemini.extension_enablement_file(self.settings)
+        path.parent.mkdir(parents=True)
+        path.write_text("[]", encoding="utf-8")
+        result = _extension_enablement(self.settings)
+        self.assertFalse(result["enabled"])
+        self.assertIn("must contain a JSON object", result["detail"])
+        path.write_text(json.dumps({"other": {"overrides": []}}), encoding="utf-8")
+        self.assertTrue(_extension_enablement(self.settings)["enabled"])
+
+    def test_extension_enablement_invalid_files(self) -> None:
+        path = gemini.extension_enablement_file(self.settings)
+        path.parent.mkdir(parents=True)
+        path.write_text("{", encoding="utf-8")
+        self.assertFalse(_extension_enablement(self.settings)["enabled"])
+        path.write_text(json.dumps({"burrow": {"overrides": [1]}}), encoding="utf-8")
+        self.assertFalse(_extension_enablement(self.settings)["enabled"])
+
+    def test_human_report_shows_trust_and_enablement(self) -> None:
+        report = {
+            "config": {"base_url": "https://burrow"},
+            "curl": {"path": "/curl", "ok": True, "version": "curl 8"},
+            "proxy": {"configured": False},
+            "gemini": {
+                "settings_file": "/home/user/.gemini/settings.json",
+                "configured": True,
+                "ok": False,
+                "folder_trust": {
+                    "enabled": True,
+                    "trusted": False,
+                    "source": "file",
+                    "detail": "trust detail",
+                },
+                "enablement": {
+                    "server": {"enabled": False, "detail": "server enablement detail"},
+                    "extension": {"enabled": False, "detail": "extension enablement detail"},
+                },
+                "server": {"ok": True, "tools": 16},
+                "extension": {"ok": True},
+                "hooks": [],
+            },
+            "probes": [{"label": "one", "ok": True}],
+            "ok": False,
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            print_doctor_human(report)
+        text = output.getvalue()
+        self.assertIn("folder trust: untrusted (file)", text)
+        self.assertIn("trust detail", text)
+        self.assertIn("server enablement: disabled", text)
+        self.assertIn("server enablement detail", text)
+        self.assertIn("extension enablement: disabled", text)
+        self.assertIn("extension enablement detail", text)
+
+    def test_human_report_without_trust_or_enablement_details(self) -> None:
+        report = {
+            "config": {"base_url": "https://burrow"},
+            "curl": {"path": "/curl", "ok": True, "version": "curl 8"},
+            "proxy": {"configured": False},
+            "gemini": {
+                "settings_file": "/home/user/.gemini/settings.json",
+                "configured": True,
+                "ok": True,
+                "folder_trust": {"enabled": False, "trusted": True, "source": "settings"},
+                "enablement": {
+                    "server": {"enabled": False},
+                    "extension": {"enabled": False},
+                },
+                "server": {"ok": True, "tools": 16},
+                "extension": {"ok": True},
+                "hooks": [],
+            },
+            "probes": [],
+            "ok": True,
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            print_doctor_human(report)
+        text = output.getvalue()
+        self.assertIn("folder trust: disabled (settings)", text)
+        self.assertIn("server enablement: disabled", text)
+        self.assertIn("extension enablement: disabled", text)
 
 
 def mcp_stdout(

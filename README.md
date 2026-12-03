@@ -58,6 +58,13 @@ The file is `~/.gemini/settings.json`. Set `GEMINI_CLI_HOME` to use a different
 Gemini home directory. Setup merges the entry and keeps every other server and
 setting. Restart Gemini CLI after setup.
 
+Gemini CLI can disable user-level MCP servers in folders it does not trust. If
+`burrow-mcp doctor` reports `folder trust: untrusted`, trust the folder in
+Gemini CLI, start it with `--skip-trust`, or set
+`GEMINI_CLI_TRUST_WORKSPACE=true` for that session. The doctor check reads the
+same trust file and environment variables as Gemini CLI. If you trusted the
+folder through the IDE instead, doctor can still report it as untrusted.
+
 Pass `--no-gemini` when you do not use Gemini CLI.
 
 The command asks for these values:
@@ -126,8 +133,8 @@ then the fallback private file.
 
 ## Run
 
-Check the configuration, the installed Gemini extension and hooks, and both API
-probes:
+Check the configuration, the Gemini folder trust and enablement state, the
+installed extension and hooks, and both API probes:
 
 ```sh
 burrow-mcp doctor
@@ -135,10 +142,12 @@ burrow-mcp doctor --json
 ```
 
 The doctor command redacts secrets. It exits 0 only when the Gemini checks pass
-and both API probes return valid JSON. The Gemini checks pass when Gemini is not
-configured; an installed extension with a missing name, stale version, missing
-asset, broken hook, or unreachable interpreter fails. Doctor also compares every
-tool definition with the running server, not only the tool names.
+and both API probes return valid JSON. The Gemini checks cover the current
+folder's trust state, the MCP server and extension enablement, the server
+handshake and every tool definition, the installed extension manifest and
+assets, and both hooks. They pass when Gemini is not configured. An installed
+extension with a missing name, stale version, missing asset, broken hook, or
+unreachable interpreter fails.
 
 Check the Gemini registration:
 
@@ -149,7 +158,8 @@ gemini extensions list
 ```
 
 `gemini mcp list` shows the Burrow server. `gemini extensions list` shows the
-Burrow extension and its skills.
+Burrow extension and its skills. In an untrusted folder, `gemini mcp list` marks
+the server as `Disabled`.
 
 The MCP client starts the server. You can also start it by hand:
 
@@ -361,7 +371,10 @@ SONAR_TOKEN=... sonar-scanner
 ```
 
 `.github/workflows/ci.yml` runs the suite on Ubuntu, Windows and macOS for
-Python 3.9 and 3.12. The Windows job includes a real DPAPI round-trip test. A
-separate Gemini CLI job installs the wheel and Gemini CLI on each OS, validates
-the extension, confirms Gemini lists the MCP server, runs both hooks through
-real Gemini sessions, and asserts the doctor's Gemini checks.
+Python 3.9, 3.12, 3.13 and 3.14. The Windows job includes a real DPAPI
+round-trip test. A separate Gemini CLI job installs the wheel into a path with a
+space, starts a loopback Burrow server, and runs `scripts/ci_gemini_e2e.py`.
+That check validates the extension, the trusted and untrusted folder paths, the
+server and extension enablement, both hooks, and a successful `burrow_health`
+tool call. `.github/workflows/gemini-latest.yml` runs the same check weekly
+against the latest Gemini CLI.

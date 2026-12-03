@@ -94,6 +94,26 @@ def assets_dir() -> Path:
     return Path(__file__).parent / "assets" / "gemini"
 
 
+def extension_enablement_file(settings_path: Path) -> Path:
+    return settings_path.parent / "extensions" / "extension-enablement.json"
+
+
+def mcp_server_enablement_file(settings_path: Path) -> Path:
+    return settings_path.parent / "mcp-server-enablement.json"
+
+
+def _legacy_mcp_server_enablement_file(settings_path: Path) -> Path:
+    return settings_path.parent / "extensions" / "mcp-server-enablement.json"
+
+
+def _enablement_files(settings_path: Path) -> List[Path]:
+    return [
+        extension_enablement_file(settings_path),
+        mcp_server_enablement_file(settings_path),
+        _legacy_mcp_server_enablement_file(settings_path),
+    ]
+
+
 def _remove_directory(path: Path) -> None:
     if path.is_symlink() or path.is_file():
         path.unlink()
@@ -102,10 +122,9 @@ def _remove_directory(path: Path) -> None:
 
 
 def _enable_extension(settings_path: Path) -> None:
-    parent = settings_path.parent / "extensions"
-    for name in ("extension-enablement.json", "mcp-server-enablement.json"):
+    for path in _enablement_files(settings_path):
         try:
-            _remove_key(parent / name, SERVER_NAME)
+            _remove_key(path, SERVER_NAME)
         except SettingsError:
             continue
 
@@ -208,9 +227,8 @@ def remove_extension() -> List[str]:
             raise SettingsError("Cannot remove Gemini extension {0}".format(directory)) from exc
         removed.append(str(directory))
 
-    parent = directory.parent
-    for name in ("extension-enablement.json", "mcp-server-enablement.json"):
-        path = parent / name
+    settings_path = default_settings_file()
+    for path in _enablement_files(settings_path):
         try:
             if _remove_key(path, SERVER_NAME):
                 removed.append(str(path))

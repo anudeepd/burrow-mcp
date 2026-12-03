@@ -26,6 +26,8 @@ jobs:
         python-version:
           - "3.9"
           - "3.12"
+          - "3.13"
+          - "3.14"
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -98,7 +100,7 @@ jobs:
   gemini:
     name: Gemini CLI / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -114,88 +116,29 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
-      - name: Install the wheel
+      - name: Install the wheel into a path with a space
         shell: bash
         run: |
           python -m pip wheel --no-deps --wheel-dir dist .
-          python -m pip install --force-reinstall dist/burrow_mcp-*.whl
+          python -m venv "$RUNNER_TEMP/burrow e2e/venv"
+          if [ -x "$RUNNER_TEMP/burrow e2e/venv/Scripts/python.exe" ]; then
+            PY="$RUNNER_TEMP/burrow e2e/venv/Scripts/python.exe"
+          else
+            PY="$RUNNER_TEMP/burrow e2e/venv/bin/python"
+          fi
+          "$PY" -m pip install --force-reinstall --no-deps dist/burrow_mcp-*.whl
       - name: Install Gemini CLI
         shell: bash
         run: |
           node --version
           npm install --global "@google/gemini-cli@${GEMINI_CLI_VERSION}"
           gemini --version
-      - name: Install the Gemini extension from the wheel
+      - name: Run the installed extension end to end
         shell: bash
         run: |
-          mkdir -p /tmp/burrow-e2e
-          cd /tmp/burrow-e2e
-          burrow-mcp setup --base-url http://127.0.0.1:9 --proxy-url ""
-          python -c "from burrow_mcp.gemini import extension_dir; print(extension_dir())"
-      - name: Validate the extension with Gemini CLI
-        shell: bash
-        run: |
-          cd /tmp/burrow-e2e
-          EXTENSION="$(python -c 'from burrow_mcp.gemini import extension_dir; print(extension_dir())')"
-          gemini extensions validate "$EXTENSION"
-          gemini extensions list -o json > extensions.json 2>&1
-          python -c "import json; text = open('extensions.json').read(); names = [e['name'] for e in json.loads(text[text.find('['):text.rfind(']') + 1])]; assert 'burrow' in names, names"
-      - name: Verify Gemini loads the MCP server
-        shell: bash
-        run: |
-          cd /tmp/burrow-e2e
-          GEMINI_CLI_TRUST_WORKSPACE=true gemini mcp list > mcp-servers.log 2>&1
-          grep -q "burrow:.*(stdio)" mcp-servers.log
-          ! grep -q "burrow:.*Disabled" mcp-servers.log
-      - name: Run the SessionStart hook through Gemini CLI
-        shell: bash
-        run: |
-          cd /tmp/burrow-e2e
-          set +e
-          gemini -p "say hi" --skip-trust --debug --output-format json > gemini-session.log 2>&1
-          set -e
-          grep -q "Hook registry initialized with 2 hook entries" gemini-session.log
-          grep -q "Hook execution for SessionStart: 1 hooks executed successfully" gemini-session.log
-          ! grep -q "ParserError" gemini-session.log
-          ! grep -qE "Hook execution (failed|error)" gemini-session.log
-          ! grep -q "already registered. Overwriting" gemini-session.log
-      - name: Run the BeforeTool hook through Gemini CLI
-        shell: bash
-        run: |
-          cd /tmp/burrow-e2e
-          cat > fake-tool-call.jsonl <<'EOF'
-          {"method":"generateContent","response":{"candidates":[{"content":{"role":"model","parts":[{"text":"{}"}]},"finishReason":"STOP","index":0}]}}
-          {"method":"generateContentStream","response":[{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"mcp_burrow_burrow_health","args":{}}}]},"finishReason":"STOP","index":0}]}]}
-          {"method":"generateContentStream","response":[{"candidates":[{"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP","index":0}]}]}
-          {"method":"generateContent","response":{"candidates":[{"content":{"role":"model","parts":[{"text":"{}"}]},"finishReason":"STOP","index":0}]}}
-          EOF
-          set +e
-          GEMINI_CLI_TRUST_WORKSPACE=true gemini -p "call burrow health" --skip-trust --debug --output-format json --fake-responses fake-tool-call.jsonl --fake-responses-non-strict --approval-mode yolo > gemini-before-tool.log 2>&1
-          set -e
-          grep -q "Hook execution for BeforeTool: 1 hooks executed successfully" gemini-before-tool.log
-          grep -q "mcp_burrow_burrow_health" gemini-before-tool.log
-          ! grep -q "ParserError" gemini-before-tool.log
-          ! grep -qE "Hook execution (failed|error)" gemini-before-tool.log
-      - name: Assert doctor's Gemini checks
-        shell: bash
-        run: |
-          cd /tmp/burrow-e2e
-          set +e
-          burrow-mcp doctor --json > doctor.json
-          set -e
-          python - <<'PY'
-          import json
-
-          report = json.load(open("doctor.json"))
-          gemini = report["gemini"]
-          assert gemini["configured"], gemini
-          assert gemini["ok"], gemini
-          assert gemini["server"]["ok"], gemini["server"]
-          assert gemini["extension"]["ok"], gemini["extension"]
-          assert [hook["event"] for hook in gemini["hooks"]] == [
-              "SessionStart",
-              "BeforeTool",
-          ], gemini["hooks"]
-          assert all(hook["ok"] for hook in gemini["hooks"]), gemini["hooks"]
-          print("doctor Gemini checks: ok")
-          PY
+          if [ -x "$RUNNER_TEMP/burrow e2e/venv/Scripts/python.exe" ]; then
+            PY="$RUNNER_TEMP/burrow e2e/venv/Scripts/python.exe"
+          else
+            PY="$RUNNER_TEMP/burrow e2e/venv/bin/python"
+          fi
+          "$PY" scripts/ci_gemini_e2e.py
