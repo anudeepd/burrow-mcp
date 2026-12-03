@@ -25,6 +25,7 @@ def process_handler(path: str, headers):
 
 def isolated_environment(config_root: Path) -> dict:
     env = {name: value for name, value in os.environ.items() if not name.startswith("BURROW_")}
+    env["GEMINI_CLI_HOME"] = str(config_root)
     if sys.platform == "win32":
         env["APPDATA"] = str(config_root)
     else:

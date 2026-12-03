@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,7 @@ from burrow_mcp.doctor import (
 )
 from burrow_mcp.errors import HttpError
 from burrow_mcp.settings import Settings
+from burrow_mcp.tools import build_tool_registry
 
 
 class FakeBurrow:
@@ -104,6 +106,15 @@ class GeminiDoctorTests(unittest.TestCase):
 
     def _report(self) -> dict:
         with (
+            patch.dict(
+                os.environ,
+                {
+                    "BURROW_BASE_URL": "http://127.0.0.1:9",
+                    "BURROW_PROXY_AUTH": "none",
+                    "BURROW_PROXY_URL": "",
+                },
+                clear=False,
+            ),
             patch("burrow_mcp.doctor.curl_version", return_value="curl 8"),
             patch(
                 "burrow_mcp.doctor._proxy_reachable",
@@ -124,6 +135,10 @@ class GeminiDoctorTests(unittest.TestCase):
         self.assertTrue(gemini_report["configured"])
         self.assertTrue(gemini_report["server"]["ok"])
         self.assertEqual(gemini_report["server"]["command"], sys.executable)
+        self.assertEqual(
+            gemini_report["server"]["tools"],
+            len(build_tool_registry(None).list()),
+        )
         self.assertEqual(gemini_report["extension_path"], str(installed))
         self.assertTrue(gemini_report["extension"]["ok"])
         self.assertEqual(
@@ -196,7 +211,7 @@ class GeminiDoctorTests(unittest.TestCase):
             self.assertEqual(_server_check(server)["detail"], "exit 1")
         with patch(
             "burrow_mcp.doctor.subprocess.run",
-            return_value=SimpleNamespace(returncode=0, stdout="burrow-mcp 0.1.0", stderr=""),
+            return_value=SimpleNamespace(returncode=0, stdout=mcp_stdout(), stderr=""),
         ):
             self.assertTrue(_server_check(server)["ok"])
 
@@ -356,7 +371,7 @@ class GeminiDoctorTests(unittest.TestCase):
             "settings_file": "/home/user/.gemini/settings.json",
             "configured": True,
             "ok": True,
-            "server": {"ok": True},
+            "server": {"ok": True, "tools": 3},
             "extension": {"ok": True},
             "hooks": [{"event": "BeforeTool", "ok": True}],
         }
@@ -365,10 +380,89 @@ class GeminiDoctorTests(unittest.TestCase):
         with redirect_stdout(output):
             print_doctor_human(report)
         text = output.getvalue()
-        self.assertIn("server: ok", text)
+        self.assertIn("server: ok (3 tools)", text)
         self.assertIn("extension: ok", text)
         self.assertIn("hook BeforeTool: ok", text)
         self.assertIn("result: ok", text)
+
+
+def mcp_stdout(
+    tools=None, server_name: str = "burrow-mcp", server_version: str = __version__
+) -> str:
+    if tools is None:
+        tools = [tool.name for tool in build_tool_registry(None).list()]
+    responses = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "protocolVersion": "2025-11-25",
+                "serverInfo": {"name": server_name, "version": server_version},
+            },
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {"tools": [{"name": name} for name in tools]},
+        },
+    ]
+    return "\n[]\nnot json\n\n" + "".join(json.dumps(response) + "\n" for response in responses)
+
+
+class McpServerCheckTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.server = {
+            "command": sys.executable,
+            "args": ["-m", "burrow_mcp", "serve"],
+        }
+
+    def test_accepts_a_valid_handshake(self) -> None:
+        with patch(
+            "burrow_mcp.doctor.subprocess.run",
+            return_value=SimpleNamespace(returncode=0, stdout=mcp_stdout(), stderr=""),
+        ):
+            result = _server_check(self.server)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["protocol"], "2025-11-25")
+        self.assertEqual(result["version"], __version__)
+        self.assertEqual(result["tools"], len(build_tool_registry(None).list()))
+
+    def test_rejects_bad_initialize_and_tools_responses(self) -> None:
+        cases = [
+            ("", "initialize response is missing or invalid"),
+            (mcp_stdout(server_name="other"), "initialize response is missing or invalid"),
+            (mcp_stdout(server_version="0.0.1"), "server version 0.0.1 does not match"),
+            (
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "serverInfo": {
+                                "name": "burrow-mcp",
+                                "version": __version__,
+                            }
+                        },
+                    }
+                )
+                + "\n"
+                + json.dumps({"jsonrpc": "2.0", "id": 2, "result": {}})
+                + "\n",
+                "tools/list response is missing or invalid",
+            ),
+            (mcp_stdout(tools=["burrow_health"]), "tool list mismatch"),
+        ]
+        for stdout, detail in cases:
+            with (
+                self.subTest(stdout=stdout),
+                patch(
+                    "burrow_mcp.doctor.subprocess.run",
+                    return_value=SimpleNamespace(returncode=0, stdout=stdout, stderr=""),
+                ),
+            ):
+                result = _server_check(self.server)
+            self.assertFalse(result["ok"])
+            self.assertIn(detail, result["detail"])
 
 
 if __name__ == "__main__":
