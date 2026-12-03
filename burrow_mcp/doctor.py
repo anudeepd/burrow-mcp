@@ -495,15 +495,22 @@ def _glob_to_regex(value: str) -> Any:
     return re.compile("^" + escaped + "$")
 
 
+def _extension_path(value: str) -> str:
+    normalized = _leading_trailing_slash(value)
+    if os.name == "nt":
+        normalized = normalized.lower()
+    return normalized
+
+
 def _extension_enabled_for_path(overrides: List[str], path: Path) -> bool:
     enabled = True
-    current = _leading_trailing_slash(str(path.resolve()))
+    current = _extension_path(str(path.resolve()))
     for rule in overrides:
         disable = rule.startswith("!")
         body = rule[1:] if disable else rule
         include_subdirs = body.endswith("*")
         base = body[:-1] if include_subdirs else body
-        base = _leading_trailing_slash(base)
+        base = _extension_path(base)
         pattern = _glob_to_regex(base + ("*" if include_subdirs else ""))
         if pattern.match(current):
             enabled = not disable

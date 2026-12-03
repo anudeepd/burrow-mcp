@@ -483,11 +483,15 @@ def main() -> int:
             env,
         )
         require("disabled" in output.lower(), "Gemini should disable the extension", output)
+        print("extension enablement:", extension_enablement.read_text(encoding="utf-8").strip())
+        print("workspace:", workspace.resolve())
         code, report = doctor(python, workspace, env)
         require(code == 1, "doctor should fail when the extension is disabled")
         require(
             not report["gemini"]["enablement"]["extension"]["enabled"],
-            "doctor should report the disabled extension",
+            "doctor should report the disabled extension: {0}".format(
+                json.dumps(report["gemini"]["enablement"]["extension"])
+            ),
         )
         code, output = run(
             gemini_command(gemini, ["extensions", "enable", "burrow", "--scope", "workspace"]),
