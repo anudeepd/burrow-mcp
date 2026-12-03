@@ -498,7 +498,11 @@ def _glob_to_regex(value: str) -> Any:
 def _extension_path(value: str) -> str:
     normalized = _leading_trailing_slash(value)
     if os.name == "nt":
-        normalized = normalized.lower()
+        try:
+            normalized = str(Path(normalized.lstrip("/")).resolve())
+        except OSError:
+            pass
+        normalized = _leading_trailing_slash(normalized).lower()
     return normalized
 
 

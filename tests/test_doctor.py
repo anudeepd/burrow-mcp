@@ -17,6 +17,7 @@ from burrow_mcp.doctor import (
     _extension_check,
     _extension_enabled_for_path,
     _extension_enablement,
+    _extension_path,
     _folder_trust,
     _gemini_report,
     _hooks_check,
@@ -657,6 +658,7 @@ class GeminiTrustAndEnablementTests(unittest.TestCase):
         )
         self.assertTrue(_extension_enablement(self.settings)["enabled"])
 
+    @unittest.skipUnless(os.name == "nt", "Windows path matching")
     def test_extension_enablement_is_case_insensitive_on_windows(self) -> None:
         path = Path("/D:/a/workspace")
         with (
@@ -664,6 +666,14 @@ class GeminiTrustAndEnablementTests(unittest.TestCase):
             patch("burrow_mcp.doctor.Path.resolve", return_value=path),
         ):
             self.assertFalse(_extension_enabled_for_path(["!/d:/a/workspace/*"], path))
+
+    @unittest.skipUnless(os.name == "nt", "Windows path matching")
+    def test_extension_path_keeps_unresolvable_windows_paths(self) -> None:
+        with (
+            patch("burrow_mcp.doctor.os.name", "nt"),
+            patch("burrow_mcp.doctor.Path.resolve", side_effect=OSError("bad")),
+        ):
+            self.assertEqual(_extension_path("/D:/a/workspace"), "/d:/a/workspace/")
 
     def test_extension_disable_rule_for_another_path_is_ignored(self) -> None:
         path = gemini.extension_enablement_file(self.settings)
